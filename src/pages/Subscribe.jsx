@@ -53,14 +53,70 @@ export default function Subscribe() {
   const [selectedPlan, setSelectedPlan] = useState("starter");
   const [phone, setPhone] = useState("");
   const [loading, setLoading] = useState(false);
+  const [statusType, setStatusType] = useState("info"); // "info" | "success" | "error"
   const [statusMsg, setStatusMsg] = useState("");
   const [checkoutId, setCheckoutId] = useState(null);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
-  const apiUrl = process.env.REACT_APP_API_URL || "http://localhost:5000";
+  const apiUrl = (
+    process.env.REACT_APP_API_URL || "https://api.sokohubonline.co.ke"
+  ).replace(/\/$/, "");
 
+  // Live elapsed loading timer (ticks every second while loading)
+  useEffect(() => {
+    if (!loading) {
+      setElapsedSeconds(0);
+      return;
+    }
+
+    const timer = setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1);
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [loading]);
+
+  // Listen via Supabase Realtime + 3-second active status polling
   useEffect(() => {
     if (!checkoutId) return;
+    let isHandled = false;
 
+    const handlePaymentResult = async (updated) => {
+      if (isHandled || !updated) return;
+
+      if (updated.status === "completed") {
+        isHandled = true;
+        setLoading(false);
+        setCheckoutId(null);
+        setStatusType("success");
+        const receiptText = updated.mpesaReceiptNumber
+          ? ` (Receipt: ${updated.mpesaReceiptNumber})`
+          : "";
+        setStatusMsg(
+          `✅ Payment confirmed${receiptText}! Redirecting to Post Item...`
+        );
+        if (refreshProfile) await refreshProfile();
+        setTimeout(() => navigate("/post"), 1800);
+      } else if (updated.status === "failed") {
+        isHandled = true;
+        setLoading(false);
+        setCheckoutId(null);
+        setStatusType("error");
+
+        const desc = String(updated.resultDesc || "");
+        const isCancelled =
+          String(updated.resultCode) === "1032" ||
+          /cancel/i.test(desc);
+
+        setStatusMsg(
+          isCancelled
+            ? "❌ Payment cancelled on your phone. Click below to try again."
+            : `❌ Payment failed: ${desc || "Request could not be completed. Try again."}`
+        );
+      }
+    };
+
+    // 1. Supabase Realtime listener
     const channel = supabase
       .channel(`payment-${checkoutId}`)
       .on(
@@ -71,29 +127,43 @@ export default function Subscribe() {
           table: "payments",
           filter: `checkoutRequestId=eq.${checkoutId}`,
         },
-        async (payload) => {
-          const updated = payload.new;
-          if (updated.status === "completed") {
-            setLoading(false);
-            setStatusMsg(
-              `✅ Payment confirmed (Receipt: ${updated.mpesaReceiptNumber})! Redirecting to Post Item...`
-            );
-            if (refreshProfile) await refreshProfile();
-            setTimeout(() => navigate("/post"), 1800);
-          } else if (updated.status === "failed") {
-            setLoading(false);
-            setStatusMsg(
-              `❌ Payment cancelled or failed: ${updated.resultDesc || "Try again"}`
-            );
-          }
-        }
+        (payload) => handlePaymentResult(payload.new)
       )
       .subscribe();
 
+    // 2. Active polling fallback every 3 seconds
+    const pollInterval = setInterval(async () => {
+      if (isHandled) return;
+      try {
+        const res = await fetch(`${apiUrl}/api/payment/status/${checkoutId}`);
+        if (res.ok) {
+          const data = await res.json();
+          await handlePaymentResult(data);
+        }
+      } catch (_err) {
+        // Ignore transient network errors while polling
+      }
+    }, 3000);
+
+    // 3. Safety timeout after 90 seconds if Safaricom never responds
+    const timeoutId = setTimeout(() => {
+      if (isHandled) return;
+      isHandled = true;
+      setLoading(false);
+      setCheckoutId(null);
+      setStatusType("error");
+      setStatusMsg(
+        "❌ Payment timed out (90s) without confirmation. If you entered your PIN, refresh your profile; otherwise try again."
+      );
+    }, 90000);
+
     return () => {
+      isHandled = true;
+      clearInterval(pollInterval);
+      clearTimeout(timeoutId);
       supabase.removeChannel(channel);
     };
-  }, [checkoutId, navigate, refreshProfile]);
+  }, [checkoutId, apiUrl, navigate, refreshProfile]);
 
   if (!user) {
     return (
@@ -114,15 +184,19 @@ export default function Subscribe() {
   const handlePayMpesa = async (e) => {
     e.preventDefault();
     if (!phone.trim()) {
-      alert("Enter your M-Pesa phone number.");
+      setStatusType("error");
+      setStatusMsg("❌ Please enter your Safaricom M-Pesa phone number.");
       return;
     }
 
     setLoading(true);
-    setStatusMsg("Sending M-Pesa prompt to your phone...");
+    setElapsedSeconds(0);
+    setCheckoutId(null);
+    setStatusType("info");
+    setStatusMsg("Sending M-Pesa STK prompt to your phone...");
 
     try {
-      const res = await fetch(`${apiUrl}/api/mpesa/stkpush`, {
+      const res = await fetch(`${apiUrl}/api/payment/initiate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -134,19 +208,29 @@ export default function Subscribe() {
       });
 
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "STK Push failed");
+      if (!res.ok) throw new Error(data.error || "STK Push request failed");
 
       setCheckoutId(data.checkoutRequestId);
+      setStatusType("info");
       setStatusMsg(
         "📲 Check your phone and enter your M-Pesa PIN to complete payment..."
       );
     } catch (err) {
       setLoading(false);
-      setStatusMsg("❌ " + err.message);
+      setStatusType("error");
+      setStatusMsg("❌ " + (err.message || "Failed to send M-Pesa prompt."));
     }
   };
 
   const activePlanObj = PLANS.find((p) => p.key === selectedPlan);
+
+  const bannerStyles = {
+    info: "bg-green-50 dark:bg-green-900/30 border-green-200 text-gray-800 dark:text-gray-200",
+    success:
+      "bg-emerald-100 dark:bg-emerald-900/40 border-emerald-400 text-emerald-950 dark:text-emerald-100",
+    error:
+      "bg-red-50 dark:bg-red-900/30 border-red-300 text-red-800 dark:text-red-200",
+  };
 
   return (
     <div className="min-h-screen bg-[#f9fffb] dark:bg-[#111827] pb-24">
@@ -176,7 +260,7 @@ export default function Subscribe() {
             return (
               <div
                 key={plan.key}
-                onClick={() => setSelectedPlan(plan.key)}
+                onClick={() => !loading && setSelectedPlan(plan.key)}
                 className={`cursor-pointer rounded-[28px] p-6 transition-all border-2 flex flex-col justify-between ${
                   isSelected
                     ? "border-[#00a651] bg-white dark:bg-gray-800 shadow-xl scale-[1.02]"
@@ -228,6 +312,7 @@ export default function Subscribe() {
 
                 <button
                   type="button"
+                  disabled={loading}
                   onClick={() => setSelectedPlan(plan.key)}
                   className={`mt-6 w-full rounded-2xl py-3 text-xs font-black uppercase tracking-wider transition ${
                     isSelected
@@ -265,25 +350,42 @@ export default function Subscribe() {
               placeholder="e.g. 0712345678"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
+              disabled={loading}
               required
-              className="w-full rounded-2xl border-2 border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-4 py-3.5 text-sm font-bold outline-none focus:border-[#00a651]"
+              className="w-full rounded-2xl border-2 border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-4 py-3.5 text-sm font-bold outline-none focus:border-[#00a651] disabled:opacity-60"
             />
           </div>
 
           {statusMsg && (
-            <div className="p-3 rounded-2xl bg-green-50 dark:bg-green-900/30 border border-green-200 text-xs font-bold text-gray-800 dark:text-gray-200">
-              {statusMsg}
+            <div
+              className={`p-3.5 rounded-2xl border text-xs font-bold flex items-center justify-between gap-2 ${bannerStyles[statusType]}`}
+            >
+              <span>{statusMsg}</span>
+              {loading && (
+                <span className="shrink-0 rounded-full bg-white/80 dark:bg-gray-900/80 px-2.5 py-0.5 text-[11px] font-black tabular-nums text-[#00a651]">
+                  {elapsedSeconds}s
+                </span>
+              )}
             </div>
           )}
 
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-2xl bg-[#00a651] hover:bg-emerald-600 py-4 text-xs font-black uppercase tracking-widest text-white shadow-md transition disabled:opacity-50"
+            className="w-full rounded-2xl bg-[#00a651] hover:bg-emerald-600 py-4 text-xs font-black uppercase tracking-widest text-white shadow-md transition disabled:opacity-60 flex items-center justify-center gap-2"
           >
-            {loading
-              ? "Waiting for M-Pesa PIN..."
-              : `Pay KSh ${activePlanObj?.price} via M-Pesa`}
+            {loading ? (
+              <>
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                <span>
+                  {checkoutId
+                    ? `Waiting for M-Pesa PIN... (${elapsedSeconds}s)`
+                    : `Sending Prompt... (${elapsedSeconds}s)`}
+                </span>
+              </>
+            ) : (
+              `Pay KSh ${activePlanObj?.price} via M-Pesa`
+            )}
           </button>
         </form>
       </div>

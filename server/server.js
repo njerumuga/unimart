@@ -92,7 +92,11 @@ async function activateUserSubscription(checkoutRequestId, receipt, resultDesc) 
     })
     .eq("id", payment.userId);
 
-  return { ...payment, status: "completed" };
+  return {
+    ...payment,
+    status: "completed",
+    mpesaReceiptNumber: String(receipt || ""),
+  };
 }
 
 // Health check
@@ -182,7 +186,7 @@ app.post(["/api/payment/webhook", "/api/mpesa/callback"], async (req, res) => {
 
     const { CheckoutRequestID, ResultCode, ResultDesc, CallbackMetadata } = callback;
 
-    if (ResultCode !== 0) {
+    if (Number(ResultCode) !== 0) {
       await supabase
         .from("payments")
         .update({ status: "failed", resultDesc: ResultDesc })
@@ -218,7 +222,11 @@ app.get(["/api/payment/status/:checkoutRequestId", "/api/mpesa/status/:checkoutR
     }
 
     if (existing.status === "completed" || existing.status === "failed") {
-      return res.json({ status: existing.status, resultDesc: existing.resultDesc });
+      return res.json({
+        status: existing.status,
+        resultDesc: existing.resultDesc,
+        mpesaReceiptNumber: existing.mpesaReceiptNumber || "",
+      });
     }
 
     const token = await getDarajaToken();
@@ -241,8 +249,12 @@ app.get(["/api/payment/status/:checkoutRequestId", "/api/mpesa/status/:checkoutR
     const { ResultCode, ResultDesc } = queryRes.data;
 
     if (String(ResultCode) === "0") {
-      await activateUserSubscription(checkoutRequestId, "", ResultDesc);
-      return res.json({ status: "completed", resultDesc: ResultDesc });
+      const updated = await activateUserSubscription(checkoutRequestId, "", ResultDesc);
+      return res.json({
+        status: "completed",
+        resultDesc: ResultDesc,
+        mpesaReceiptNumber: updated?.mpesaReceiptNumber || "",
+      });
     }
 
     if (ResultCode !== undefined && String(ResultCode) !== "0") {
@@ -250,7 +262,11 @@ app.get(["/api/payment/status/:checkoutRequestId", "/api/mpesa/status/:checkoutR
         .from("payments")
         .update({ status: "failed", resultDesc: ResultDesc })
         .eq("checkoutRequestId", checkoutRequestId);
-      return res.json({ status: "failed", resultDesc: ResultDesc });
+      return res.json({
+        status: "failed",
+        resultCode: ResultCode,
+        resultDesc: ResultDesc,
+      });
     }
 
     return res.json({ status: "pending", resultDesc: "Waiting for PIN" });
