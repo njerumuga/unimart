@@ -85,8 +85,6 @@ async function activateUserSubscription(checkoutRequestId, receipt, resultDesc) 
   }
 
   const plan = PLANS[payment.plan] || PLANS.starter;
-  const expiresAt = new Date();
-  expiresAt.setDate(expiresAt.getDate() + plan.days);
 
   await supabase
     .from("payments")
@@ -97,24 +95,45 @@ async function activateUserSubscription(checkoutRequestId, receipt, resultDesc) 
     })
     .eq("checkoutRequestId", checkoutRequestId);
 
+  // Fetch existing user plan so repeat/renewal payments ADD slots & extend expiry
+  let { data: existingUser } = await supabase
+    .from("users")
+    .select("id, plan, maxListings, planExpiresAt")
+    .eq("id", payment.userId)
+    .single();
+
+  if (!existingUser && payment.userEmail) {
+    const { data: byEmail } = await supabase
+      .from("users")
+      .select("id, plan, maxListings, planExpiresAt")
+      .eq("email", payment.userEmail)
+      .single();
+    existingUser = byEmail;
+  }
+
+  const now = new Date();
+  const hasActivePlan =
+    existingUser?.planExpiresAt && new Date(existingUser.planExpiresAt) > now;
+
+  const baseExpiry = hasActivePlan ? new Date(existingUser.planExpiresAt) : now;
+  const newExpiry = new Date(baseExpiry);
+  newExpiry.setDate(newExpiry.getDate() + plan.days);
+
+  const currentMax = hasActivePlan ? Number(existingUser.maxListings || 0) : 0;
+  const newMaxListings =
+    plan.maxListings >= 999 ? 999 : currentMax + plan.maxListings;
+
   const userUpdatePayload = {
     plan: payment.plan,
-    maxListings: plan.maxListings,
-    planExpiresAt: expiresAt.toISOString(),
+    maxListings: newMaxListings,
+    planExpiresAt: newExpiry.toISOString(),
   };
 
-  // Update user by primary id (and fallback to email match if needed)
-  const { data: updatedById } = await supabase
-    .from("users")
-    .update(userUpdatePayload)
-    .eq("id", payment.userId)
-    .select("id");
-
-  if ((!updatedById || updatedById.length === 0) && payment.userEmail) {
+  if (existingUser?.id) {
     await supabase
       .from("users")
       .update(userUpdatePayload)
-      .eq("email", payment.userEmail);
+      .eq("id", existingUser.id);
   }
 
   return {
