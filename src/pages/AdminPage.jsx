@@ -1,14 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { db } from "../firebase";
-import {
-    collection,
-    query,
-    where,
-    onSnapshot,
-    updateDoc,
-    deleteDoc,
-    doc,
-} from "firebase/firestore";
+import { supabase } from "../supabase";
 import { useAuth } from "../contexts/AuthContext";
 import { Link } from "react-router-dom";
 import EditItemModal from "../components/EditItemModal";
@@ -21,72 +12,92 @@ export default function AdminPage() {
     const [searchQuery, setSearchQuery] = useState("");
     const [editingItem, setEditingItem] = useState(null);
 
-    // 🕓 Fetch pending (unapproved) items
+    // Fetch pending & approved items with real-time updates
     useEffect(() => {
         if (!isAdmin) return;
 
-        const q = query(collection(db, "items"), where("isApproved", "==", false));
-        const unsub = onSnapshot(q, (snap) => {
-            const arr = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-            setPendingItems(arr);
-        });
+        const fetchAdminItems = async () => {
+            const { data, error } = await supabase
+                .from("items")
+                .select("*")
+                .order("createdAt", { ascending: false });
 
-        return () => unsub();
+            if (error) {
+                console.error("Error fetching admin items:", error);
+                return;
+            }
+
+            const arr = data || [];
+            setPendingItems(arr.filter((i) => i.isApproved === false));
+            setApprovedItems(arr.filter((i) => i.isApproved === true));
+        };
+
+        fetchAdminItems();
+
+        const channel = supabase
+            .channel("admin-page-items")
+            .on(
+                "postgres_changes",
+                { event: "*", schema: "public", table: "items" },
+                fetchAdminItems
+            )
+            .subscribe();
+
+        return () => {
+            supabase.removeChannel(channel);
+        };
     }, [isAdmin]);
 
-    // ✅ Fetch approved items
-    useEffect(() => {
-        if (!isAdmin) return;
-
-        const q = query(collection(db, "items"), where("isApproved", "==", true));
-        const unsub = onSnapshot(q, (snap) => {
-            const arr = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-            setApprovedItems(arr);
-        });
-
-        return () => unsub();
-    }, [isAdmin]);
-
-    // 🔹 Approve or reject item
+    // Approve or reject item
     const handleDecision = async (id, approved) => {
         try {
-            const ref = doc(db, "items", id);
-            await updateDoc(ref, { isApproved: approved });
+            const { error } = await supabase
+                .from("items")
+                .update({ isApproved: approved })
+                .eq("id", id);
+            if (error) throw error;
             alert(approved ? "✅ Approved and published to SokoHub!" : "❌ Rejected");
         } catch (err) {
             alert("Error: " + err.message);
         }
     };
 
-    // 🔹 Revoke approval
+    // Revoke approval
     const handleRevoke = async (id) => {
         try {
-            const ref = doc(db, "items", id);
-            await updateDoc(ref, { isApproved: false });
+            const { error } = await supabase
+                .from("items")
+                .update({ isApproved: false })
+                .eq("id", id);
+            if (error) throw error;
             alert("⚠️ Approval revoked. Item moved to Pending.");
         } catch (err) {
             alert("Error: " + err.message);
         }
     };
 
-    // 🔹 Toggle Featured
+    // Toggle Featured
     const handleToggleFeatured = async (id, currentFeatured) => {
         try {
-            const ref = doc(db, "items", id);
-            await updateDoc(ref, { isFeatured: !currentFeatured });
+            const { error } = await supabase
+                .from("items")
+                .update({ isFeatured: !currentFeatured })
+                .eq("id", id);
+            if (error) throw error;
             alert(!currentFeatured ? "⭐ Item marked as Featured!" : "Unmarked featured.");
         } catch (err) {
             alert("Error: " + err.message);
         }
     };
 
-    // 🔹 Delete item permanently
+    // Delete item permanently
     const handleDelete = async (id) => {
         const confirm = window.confirm("🗑️ Are you sure you want to permanently delete this listing?");
         if (!confirm) return;
 
         try {
-            await deleteDoc(doc(db, "items", id));
+            const { error } = await supabase.from("items").delete().eq("id", id);
+            if (error) throw error;
             alert("✅ Listing deleted successfully!");
         } catch (error) {
             console.error("Error deleting item:", error);

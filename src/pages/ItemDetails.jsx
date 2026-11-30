@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
-import { db } from "../firebase";
-import { doc, getDoc, deleteDoc, updateDoc } from "firebase/firestore";
+import { supabase } from "../supabase";
 import TrustBadge from "../components/TrustBadge";
 import { useAuth } from "../contexts/AuthContext";
 import EditItemModal from "../components/EditItemModal";
@@ -20,14 +19,17 @@ export default function ItemDetails() {
     useEffect(() => {
         async function fetchItem() {
             try {
-                const ref = doc(db, "items", id);
-                const snap = await getDoc(ref);
+                const { data, error } = await supabase
+                    .from("items")
+                    .select("*")
+                    .eq("id", id)
+                    .single();
 
-                if (snap.exists()) {
-                    const data = snap.data();
+                if (error) throw error;
+
+                if (data) {
                     setItem({
                         ...data,
-                        id: snap.id,
                         isFeatured: data.isFeatured ?? false,
                         isApproved: data.isApproved ?? true,
                         imageUrl: data.imageUrl || "https://via.placeholder.com/600x600?text=No+Image",
@@ -54,7 +56,8 @@ export default function ItemDetails() {
         if (!confirmDelete) return;
 
         try {
-            await deleteDoc(doc(db, "items", id));
+            const { error } = await supabase.from("items").delete().eq("id", id);
+            if (error) throw error;
             alert("✅ Listing deleted successfully");
             navigate(isAdmin ? "/admin" : "/profile");
         } catch (err) {
@@ -67,7 +70,11 @@ export default function ItemDetails() {
         if (!item) return;
         try {
             const nextFeatured = !item.isFeatured;
-            await updateDoc(doc(db, "items", id), { isFeatured: nextFeatured });
+            const { error } = await supabase
+                .from("items")
+                .update({ isFeatured: nextFeatured })
+                .eq("id", id);
+            if (error) throw error;
             setItem((prev) => ({ ...prev, isFeatured: nextFeatured }));
             alert(nextFeatured ? "⭐ Item marked as Featured!" : "Unpinned from Featured.");
         } catch (err) {
@@ -79,7 +86,11 @@ export default function ItemDetails() {
         if (!item) return;
         try {
             const nextApproved = !item.isApproved;
-            await updateDoc(doc(db, "items", id), { isApproved: nextApproved });
+            const { error } = await supabase
+                .from("items")
+                .update({ isApproved: nextApproved })
+                .eq("id", id);
+            if (error) throw error;
             setItem((prev) => ({ ...prev, isApproved: nextApproved }));
             alert(nextApproved ? "✓ Listing is now Live!" : "⏳ Listing set to Pending.");
         } catch (err) {

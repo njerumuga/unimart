@@ -1,14 +1,21 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useAuth } from "../contexts/AuthContext";
-import { db } from "../firebase";
-import { collection, addDoc, serverTimestamp } from "firebase/firestore";
-import { Link } from "react-router-dom";
+import { supabase } from "../supabase";
+import { Link, useNavigate } from "react-router-dom";
 import { uploadMultipleToCloudinary } from "../cloudinary";
 import { categories } from "../data/categories";
 import { locations } from "../data/locations";
 
 export default function PostItem() {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
+  const navigate = useNavigate();
+
+  const isSuperAdmin =
+    isAdmin || user?.email?.toLowerCase() === "knjeru13@gmail.com";
+
+  const [subscription, setSubscription] = useState(null);
+  const [activeCount, setActiveCount] = useState(0);
+  const [checkingPlan, setCheckingPlan] = useState(true);
 
   const [form, setForm] = useState({
     title: "",
@@ -32,13 +39,82 @@ export default function PostItem() {
     "Refurbished",
   ];
 
+  useEffect(() => {
+    if (!user) {
+      setCheckingPlan(false);
+      return;
+    }
+
+    if (isSuperAdmin) {
+      setSubscription({
+        plan: "admin",
+        maxListings: 9999,
+        planExpiresAt: new Date(Date.now() + 365 * 86400000).toISOString(),
+      });
+      setCheckingPlan(false);
+      return;
+    }
+
+    const verifyPlan = async () => {
+      try {
+        const { data: userData } = await supabase
+          .from("users")
+          .select("plan, maxListings, planExpiresAt, isSuspended")
+          .eq("id", user.uid)
+          .single();
+
+        if (userData?.isSuspended) {
+          alert("⛔ Your seller account is currently suspended. Contact SokoHub Admin.");
+          navigate("/");
+          return;
+        }
+
+        const now = new Date();
+        const isValid =
+          userData &&
+          userData.planExpiresAt &&
+          new Date(userData.planExpiresAt) > now &&
+          (userData.maxListings || 0) > 0;
+
+        if (!isValid) {
+          navigate("/subscribe");
+          return;
+        }
+
+        const { count } = await supabase
+          .from("items")
+          .select("id", { count: "exact", head: true })
+          .eq("userId", user.uid)
+          .gt("expiresAt", now.toISOString());
+
+        if ((count || 0) >= userData.maxListings) {
+          alert(
+            `You have reached your ${userData.maxListings}-listing limit. Upgrade your plan to post more!`
+          );
+          navigate("/subscribe");
+          return;
+        }
+
+        setSubscription(userData);
+        setActiveCount(count || 0);
+      } catch (err) {
+        console.error("Plan check error:", err);
+        navigate("/subscribe");
+      } finally {
+        setCheckingPlan(false);
+      }
+    };
+
+    verifyPlan();
+  }, [user, isSuperAdmin, navigate]);
+
   if (!user) {
     return (
       <div className="min-h-[70vh] flex flex-col items-center justify-center px-4 py-16 text-center">
         <div className="w-20 h-20 rounded-full bg-green-50 flex items-center justify-center text-3xl mb-4">
           📝
         </div>
-        <h2 className="text-2xl font-black text-gray-900 mb-2">
+        <h2 className="text-2xl font-black text-gray-900 dark:text-white mb-2">
           Log in to Post an Item
         </h2>
         <p className="text-sm text-gray-500 max-w-sm mb-6">
@@ -50,6 +126,17 @@ export default function PostItem() {
         >
           Go to Login
         </Link>
+      </div>
+    );
+  }
+
+  if (checkingPlan) {
+    return (
+      <div className="min-h-[70vh] flex flex-col items-center justify-center px-4 py-16 text-center">
+        <div className="w-10 h-10 border-4 border-[#00a651] border-t-transparent rounded-full animate-spin mb-3"></div>
+        <p className="text-xs font-bold text-gray-500 uppercase tracking-widest">
+          Checking your seller subscription...
+        </p>
       </div>
     );
   }
@@ -126,41 +213,45 @@ export default function PostItem() {
           : "https://via.placeholder.com/600x400?text=No+Image";
 
       const phoneVal = form.sellerPhone.trim();
+      const itemExpiry =
+        subscription?.planExpiresAt ||
+        new Date(Date.now() + 30 * 86400000).toISOString();
 
-      setUploadStatus("Saving listing to SokoHub...");
+      setUploadStatus("Publishing listing live on SokoHub...");
 
-      await addDoc(collection(db, "items"), {
-        title: form.title.trim(),
-        price: Number(form.price),
-        description: form.description ? form.description.trim() : form.title.trim(),
-        category: form.category || "General",
-        locationZone: form.locationZone || "Main Gate",
-        condition: form.condition || "Used - Good",
-        imageUrl: primaryImageUrl,
-        imageUrls: imageUrls.length > 0 ? imageUrls : [primaryImageUrl],
-        videoUrl: videoUrl,
-        media: uploadedMedia,
-        sellerPhone: phoneVal,
-        whatsapp: phoneVal,
-        phone: phoneVal,
-        userId: user.uid,
-        sellerId: user.uid,
-        userName: user.displayName || user.email,
-        sellerName: user.displayName || user.email || "Student Seller",
-        createdAt: serverTimestamp(),
-        isFeatured: false,
-        requestFeatured: form.requestFeatured || false,
-        paid: false,
-        isApproved: false,
-      });
+      const { error: insertError } = await supabase.from("items").insert([
+        {
+          title: form.title.trim(),
+          price: Number(form.price),
+          description: form.description
+            ? form.description.trim()
+            : form.title.trim(),
+          category: form.category || "General",
+          locationZone: form.locationZone || "Main Gate",
+          condition: form.condition || "Used - Good",
+          imageUrl: primaryImageUrl,
+          imageUrls: imageUrls.length > 0 ? imageUrls : [primaryImageUrl],
+          videoUrl: videoUrl,
+          media: uploadedMedia,
+          sellerPhone: phoneVal,
+          whatsapp: phoneVal,
+          phone: phoneVal,
+          userId: user.uid,
+          sellerId: user.uid,
+          userName: user.displayName || user.email,
+          sellerName: user.displayName || user.email || "Student Seller",
+          isFeatured: false,
+          requestFeatured: form.requestFeatured || false,
+          paid: true,
+          isApproved: true,
+          expiresAt: itemExpiry,
+        },
+      ]);
 
-      // Redirect directly to WhatsApp Admin chat
-      const adminPhone = "254704196402";
-      const textMsg = encodeURIComponent(
-        `Hello Admin, I have just posted '${form.title.trim()}' on SokoHub with ${uploadedMedia.length} media files and need approval.`
-      );
+      if (insertError) throw insertError;
 
-      window.location.href = `https://wa.me/${adminPhone}?text=${textMsg}`;
+      alert("🎉 Your listing is now LIVE on SokoHub!");
+      navigate("/profile");
     } catch (err) {
       console.error("❌ Error posting item:", err);
       alert("Error: " + err.message);
@@ -173,10 +264,26 @@ export default function PostItem() {
     <div className="min-h-screen bg-[#f9fffb] dark:bg-[#111827] pb-24">
       {/* Top Green Banner */}
       <div className="bg-[#00a651] text-white px-4 py-6 sm:px-6 md:px-12">
-        <div className="max-w-2xl mx-auto">
-          <h1 className="text-xl sm:text-2xl font-black tracking-tight">
-            Post New Listing
-          </h1>
+        <div className="max-w-2xl mx-auto flex items-center justify-between gap-4">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-black tracking-tight">
+              Post New Listing
+            </h1>
+            {!isSuperAdmin && subscription && (
+              <p className="text-xs text-green-100 mt-1">
+                Active Plan: <strong className="uppercase">{subscription.plan}</strong> •{" "}
+                {activeCount}/{subscription.maxListings} slots used
+              </p>
+            )}
+          </div>
+          {!isSuperAdmin && (
+            <Link
+              to="/subscribe"
+              className="rounded-xl bg-[#ffb800] text-black px-3 py-1.5 text-[11px] font-black uppercase tracking-wider shadow-sm"
+            >
+              Upgrade Plan
+            </Link>
+          )}
         </div>
       </div>
 
@@ -270,32 +377,28 @@ export default function PostItem() {
 
           {/* Item Title */}
           <div>
-            <div className="relative">
-              <input
-                name="title"
-                placeholder="Item Title *"
-                value={form.title}
-                onChange={(e) => setForm({ ...form, title: e.target.value })}
-                required
-                className="w-full rounded-2xl border-2 border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-3.5 text-xs sm:text-sm font-bold text-gray-900 dark:text-white outline-none focus:border-[#00a651]"
-              />
-            </div>
+            <input
+              name="title"
+              placeholder="Item Title *"
+              value={form.title}
+              onChange={(e) => setForm({ ...form, title: e.target.value })}
+              required
+              className="w-full rounded-2xl border-2 border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-3.5 text-xs sm:text-sm font-bold text-gray-900 dark:text-white outline-none focus:border-[#00a651]"
+            />
           </div>
 
           {/* Price (KES) */}
           <div>
-            <div className="relative">
-              <input
-                name="price"
-                type="number"
-                placeholder="Price (KES) *"
-                value={form.price}
-                onChange={(e) => setForm({ ...form, price: e.target.value })}
-                required
-                min="0"
-                className="w-full rounded-2xl border-2 border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-3.5 text-xs sm:text-sm font-bold text-gray-900 dark:text-white outline-none focus:border-[#00a651]"
-              />
-            </div>
+            <input
+              name="price"
+              type="number"
+              placeholder="Price (KES) *"
+              value={form.price}
+              onChange={(e) => setForm({ ...form, price: e.target.value })}
+              required
+              min="0"
+              className="w-full rounded-2xl border-2 border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-3.5 text-xs sm:text-sm font-bold text-gray-900 dark:text-white outline-none focus:border-[#00a651]"
+            />
           </div>
 
           {/* Condition Dropdown */}
@@ -347,7 +450,9 @@ export default function PostItem() {
             </span>
             <select
               value={form.locationZone}
-              onChange={(e) => setForm({ ...form, locationZone: e.target.value })}
+              onChange={(e) =>
+                setForm({ ...form, locationZone: e.target.value })
+              }
               className="w-full rounded-2xl border-2 border-[#00a651] bg-white dark:bg-gray-800 px-4 py-3.5 text-xs sm:text-sm font-bold text-gray-900 dark:text-white outline-none appearance-none"
             >
               {locations.map((loc) => (
@@ -363,30 +468,30 @@ export default function PostItem() {
 
           {/* WhatsApp / Phone Number */}
           <div>
-            <div className="relative">
-              <input
-                name="sellerPhone"
-                placeholder="WhatsApp / Phone Number *"
-                value={form.sellerPhone}
-                onChange={(e) => setForm({ ...form, sellerPhone: e.target.value })}
-                required
-                className="w-full rounded-2xl border-2 border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-3.5 text-xs sm:text-sm font-bold text-gray-900 dark:text-white outline-none focus:border-[#00a651]"
-              />
-            </div>
+            <input
+              name="sellerPhone"
+              placeholder="WhatsApp / Phone Number *"
+              value={form.sellerPhone}
+              onChange={(e) =>
+                setForm({ ...form, sellerPhone: e.target.value })
+              }
+              required
+              className="w-full rounded-2xl border-2 border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-3.5 text-xs sm:text-sm font-bold text-gray-900 dark:text-white outline-none focus:border-[#00a651]"
+            />
           </div>
 
           {/* Description */}
           <div>
-            <div className="relative">
-              <textarea
-                name="description"
-                placeholder="Description & details (optional)..."
-                value={form.description}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-                rows="3"
-                className="w-full rounded-2xl border-2 border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-3 text-xs sm:text-sm font-medium text-gray-900 dark:text-white outline-none focus:border-[#00a651]"
-              />
-            </div>
+            <textarea
+              name="description"
+              placeholder="Description & details (optional)..."
+              value={form.description}
+              onChange={(e) =>
+                setForm({ ...form, description: e.target.value })
+              }
+              rows="3"
+              className="w-full rounded-2xl border-2 border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-3 text-xs sm:text-sm font-medium text-gray-900 dark:text-white outline-none focus:border-[#00a651]"
+            />
           </div>
 
           {/* Upload Status Alert */}
@@ -403,7 +508,7 @@ export default function PostItem() {
             disabled={loading}
             className="w-full rounded-2xl bg-[#00a651] hover:bg-emerald-600 py-4 text-xs sm:text-sm font-black uppercase tracking-widest text-white shadow-lg transition-all active:scale-98 disabled:opacity-50"
           >
-            {loading ? "Posting..." : "Post Listing"}
+            {loading ? "Publishing..." : "Publish Listing Now"}
           </button>
         </form>
       </div>

@@ -1,9 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom"; 
+import { Link } from "react-router-dom";
 import ItemCard from "../components/ItemCard";
 import SellerBundleCard from "../components/SellerBundleCard";
-import { db } from "../firebase";
-import { collection, query, orderBy, onSnapshot } from "firebase/firestore";
+import { supabase } from "../supabase";
 import { useAuth } from "../contexts/AuthContext";
 import { categories } from "../data/categories";
 import { locations } from "../data/locations";
@@ -31,63 +30,91 @@ export default function Home() {
         { label: "📚 Notes", category: "Notes" },
     ];
 
-    // Listen to items (and extract banners stored in items collection so all users see them)
+    // Listen to items (and extract banners stored in items table so all users see them)
     useEffect(() => {
-        const q = query(
-            collection(db, "items"),
-            orderBy("isFeatured", "desc"),
-            orderBy("createdAt", "desc")
-        );
-        const unsub = onSnapshot(
-            q,
-            (snap) => {
-                const arr = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const fetchItems = async () => {
+            const { data, error } = await supabase
+                .from("items")
+                .select("*")
+                .order("isFeatured", { ascending: false })
+                .order("createdAt", { ascending: false });
 
-                // 1. Extract active banner items for everyone (guests, regular users, and admins)
-                const bannerDocs = arr.filter(
-                    (i) => (i.isBanner === true || i.category === "AdBanner" || i.isFeaturedBanner === true) &&
-                           i.active !== false
-                );
-                setBannersFromItemsCollection(bannerDocs);
-
-                // 2. Extract regular product listings
-                const productDocs = arr.filter(
-                    (i) => !i.isBanner && i.category !== "AdBanner" && !i.isFeaturedBanner
-                );
-                const visibleItems = isAdmin 
-                    ? productDocs 
-                    : productDocs.filter((i) => i.isApproved === true);
-
-                setItems(visibleItems);
+            if (error) {
+                console.error("Supabase items error:", error);
                 setLoading(false);
-            },
-            (err) => {
-                console.error("Firestore error:", err);
-                setLoading(false);
+                return;
             }
-        );
-        return () => unsub();
+
+            const arr = data || [];
+
+            // 1. Extract active banner items for everyone (guests, regular users, and admins)
+            const bannerDocs = arr.filter(
+                (i) => (i.isBanner === true || i.category === "AdBanner" || i.isFeaturedBanner === true) &&
+                       i.active !== false
+            );
+            setBannersFromItemsCollection(bannerDocs);
+
+            // 2. Extract regular product listings
+            const productDocs = arr.filter(
+                (i) => !i.isBanner && i.category !== "AdBanner" && !i.isFeaturedBanner
+            );
+            const visibleItems = isAdmin
+                ? productDocs
+                : productDocs.filter((i) => i.isApproved === true);
+
+            setItems(visibleItems);
+            setLoading(false);
+        };
+
+        fetchItems();
+
+        const channel = supabase
+            .channel("home-items-realtime")
+            .on(
+                "postgres_changes",
+                { event: "*", schema: "public", table: "items" },
+                () => {
+                    fetchItems();
+                }
+            )
+            .subscribe();
+
+        return () => {
+            supabase.removeChannel(channel);
+        };
     }, [isAdmin]);
 
-    // Listen to active banners collection
+    // Listen to active banners table
     useEffect(() => {
-        let unsubBanners = () => {};
-        try {
-            const q = query(collection(db, "banners"));
-            unsubBanners = onSnapshot(
-                q,
-                (snap) => {
-                    const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-                    setBannersFromBannersCollection(list);
-                },
-                (err) => {
-                    console.warn("Banners collection query note:", err);
+        const fetchBanners = async () => {
+            const { data, error } = await supabase
+                .from("banners")
+                .select("*")
+                .order("createdAt", { ascending: false });
+
+            if (error) {
+                console.warn("Banners table query note:", error);
+            } else if (data) {
+                setBannersFromBannersCollection(data);
+            }
+        };
+
+        fetchBanners();
+
+        const channel = supabase
+            .channel("home-banners-realtime")
+            .on(
+                "postgres_changes",
+                { event: "*", schema: "public", table: "banners" },
+                () => {
+                    fetchBanners();
                 }
-            );
-        } catch (err) {
-            console.warn("Banner init note:", err);
-        }
-        return () => unsubBanners();
+            )
+            .subscribe();
+
+        return () => {
+            supabase.removeChannel(channel);
+        };
     }, []);
 
     // Combine all active banners from both collections and localStorage
@@ -119,7 +146,7 @@ export default function Home() {
 
     const filteredItems = useMemo(() => {
         let filtered = nonBannerItems;
-        
+
         if (selectedCategory !== "All") {
             filtered = filtered.filter((item) => item.category === selectedCategory);
         }
@@ -130,7 +157,7 @@ export default function Home() {
 
         if (searchQuery.trim()) {
             const q = searchQuery.toLowerCase();
-            filtered = filtered.filter((item) => 
+            filtered = filtered.filter((item) =>
                 (item.title || "").toLowerCase().includes(q) ||
                 (item.description || "").toLowerCase().includes(q) ||
                 (item.sellerName || "").toLowerCase().includes(q) ||
@@ -221,7 +248,7 @@ export default function Home() {
             {/* Top Navigation & Filters */}
             <div className="max-w-6xl mx-auto px-4 sm:px-6 -mt-4 space-y-4">
                 {/* 📢 TOP CAMPUS AD / BUSINESS SPOTLIGHT PLACEHOLDER (CLICKABLE) */}
-                <div 
+                <div
                     onClick={handleBannerClick}
                     className="cursor-pointer group relative rounded-[28px] bg-gradient-to-r from-amber-500 via-[#00a651] to-emerald-700 p-0.5 shadow-lg hover:shadow-xl transition-all duration-300 transform active:scale-[0.99]"
                 >

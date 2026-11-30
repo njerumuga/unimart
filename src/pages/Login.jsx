@@ -1,8 +1,7 @@
 import React, { useState } from "react";
 import { useAuth } from "../contexts/AuthContext";
 import { useNavigate, Link } from "react-router-dom";
-import { fetchSignInMethodsForEmail, sendPasswordResetEmail } from "firebase/auth";
-import { auth } from "../firebase";
+import { supabase } from "../supabase";
 
 export default function Login() {
   const { login, googleSignIn } = useAuth();
@@ -22,12 +21,8 @@ export default function Login() {
       await login(form.email, form.password);
       nav("/");
     } catch (err) {
-      console.error("Firebase Login Error:", err);
-      if (
-        err.code === "auth/invalid-credential" ||
-        err.code === "auth/user-not-found" ||
-        err.code === "auth/wrong-password"
-      ) {
+      console.error("Supabase Login Error:", err);
+      if (err.message?.toLowerCase().includes("invalid login credentials")) {
         setError("Invalid email or password.");
       } else {
         setError(err.message || "Failed to log in. Please try again.");
@@ -44,11 +39,10 @@ export default function Login() {
 
     try {
       await googleSignIn();
-      nav("/");
+      // Browser redirects to Google automatically
     } catch (err) {
-      console.error("Firebase Google Auth Error:", err);
+      console.error("Supabase Google Auth Error:", err);
       setError(err.message || "Google Sign-in failed. Try again.");
-    } finally {
       setLoading(false);
     }
   };
@@ -63,19 +57,17 @@ export default function Login() {
     }
 
     try {
-      const methods = await fetchSignInMethodsForEmail(auth, form.email);
-      if (methods.includes("google.com") && !methods.includes("password")) {
-        setError("This account uses Google Sign-In. Click 'Continue with Google' to log in.");
-        return;
-      }
+      const { error: resetErr } = await supabase.auth.resetPasswordForEmail(
+        form.email,
+        {
+          redirectTo: window.location.origin + "/login",
+        }
+      );
 
-      const actionCodeSettings = {
-        url: window.location.origin + "/login",
-        handleCodeInApp: true,
-      };
-
-      await sendPasswordResetEmail(auth, form.email, actionCodeSettings);
-      setResetMessage("Password reset email sent! Check your inbox and spam folder.");
+      if (resetErr) throw resetErr;
+      setResetMessage(
+        "Password reset email sent! Check your inbox and spam folder."
+      );
     } catch (err) {
       console.error("Reset Email Error:", err);
       setError(err.message || "Failed to send reset email.");
@@ -199,7 +191,7 @@ export default function Login() {
         <p className="mt-8 text-center text-xs font-medium text-gray-500">
           Don&apos;t have an account?{" "}
           <Link to="/signup" className="font-black text-[#00a651] hover:underline">
-            Create account
+            Sign up
           </Link>
         </p>
       </div>

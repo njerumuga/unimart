@@ -1,24 +1,9 @@
-import { createContext, useContext, useEffect, useState } from "react";
-import { auth, db } from "../firebase";
-import {
-  createUserWithEmailAndPassword,
-  signInWithEmailAndPassword,
-  signOut,
-  onAuthStateChanged,
-  GoogleAuthProvider,
-  signInWithPopup,
-  signInWithRedirect,
-  getRedirectResult,
-  updateProfile,
-} from "firebase/auth";
-import { doc, setDoc, getDoc, collection, getDocs, query, limit } from "firebase/firestore";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { supabase } from "../supabase";
 
-// Known Administrator Emails (automatically recognized as Admin on login)
+// Strictly recognized Administrator Email
 export const ADMIN_EMAILS = [
   "knjeru13@gmail.com",
-  "admin@sokohub.com",
-  "admin@unimart.com",
-  "kevin@sokohub.com",
 ];
 
 const AuthContext = createContext();
@@ -29,211 +14,239 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
 
-  // Helper to check if an email is a recognized admin
-  const checkEmailIsAdmin = (email) => {
+  const checkEmailIsAdmin = useCallback((email) => {
     if (!email) return false;
-    return ADMIN_EMAILS.some((adm) => adm.toLowerCase() === email.trim().toLowerCase());
-  };
+    return ADMIN_EMAILS.some(
+      (adm) => adm.toLowerCase() === email.trim().toLowerCase()
+    );
+  }, []);
 
-  // Check if any users exist (to assign first user as admin)
-  const checkIfFirstUser = async () => {
-    try {
-      const q = query(collection(db, "users"), limit(1));
-      const snapshot = await getDocs(q);
-      return snapshot.empty;
-    } catch (error) {
-      console.error("Error checking first user status:", error);
-      return false;
-    }
-  };
+  // Ensure user row exists in public.users and enforce strict admin rules
+  const syncUserProfile = useCallback(
+    async (authUser, fallbackName = "") => {
+      if (!authUser) return {};
 
-  // 🔹 Signup
-  const signup = async (email, password, displayName = "") => {
-    const res = await createUserWithEmailAndPassword(auth, email, password);
-    const isFirst = await checkIfFirstUser();
-
-    // Update native Firebase Auth user profile displayName
-    if (displayName && res.user) {
       try {
-        await updateProfile(res.user, { displayName });
-      } catch (err) {
-        console.error("Error updating native profile displayName:", err);
-      }
-    }
+        const { data: existing } = await supabase
+          .from("users")
+          .select("*")
+          .eq("id", authUser.id)
+          .maybeSingle();
 
-    try {
-      await setDoc(doc(db, "users", res.user.uid), {
-        displayName,
-        email,
-        isAdmin: isFirst,
-        createdAt: new Date(),
-      });
-    } catch (error) {
-      console.error("Error creating user doc on signup:", error);
-    }
+        const emailIsAdmin = checkEmailIsAdmin(authUser.email);
 
-    return res;
-  };
+        if (existing) {
+          // Ensure knjeru13@gmail.com always has isAdmin = true
+          if (emailIsAdmin && !existing.isAdmin) {
+            await supabase
+              .from("users")
+              .update({ isAdmin: true })
+              .eq("id", authUser.id);
+            return { ...existing, isAdmin: true };
+          }
 
-  // 🔹 Login
-  const login = (email, password) =>
-    signInWithEmailAndPassword(auth, email, password);
+          // Strip admin status from any non-admin email
+          if (!emailIsAdmin && existing.isAdmin) {
+            await supabase
+              .from("users")
+              .update({ isAdmin: false })
+              .eq("id", authUser.id);
+            return { ...existing, isAdmin: false };
+          }
 
-  // 🔹 Google Sign-In (Attempts Popup first, falls back to Redirect)
-  const googleSignIn = async () => {
-    const provider = new GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: "select_account" });
-
-    try {
-      const res = await signInWithPopup(auth, provider);
-      if (res?.user) {
-        const udoc = doc(db, "users", res.user.uid);
-        const snap = await getDoc(udoc);
-        if (!snap.exists()) {
-          const isFirst = await checkIfFirstUser();
-          await setDoc(udoc, {
-            displayName: res.user.displayName || "",
-            email: res.user.email,
-            isAdmin: isFirst,
-            createdAt: new Date(),
-          });
+          return existing;
         }
+
+        const displayName =
+          fallbackName ||
+          authUser.user_metadata?.full_name ||
+          authUser.user_metadata?.name ||
+          authUser.email?.split("@")[0] ||
+          "Comrade";
+
+        const newProfile = {
+          id: authUser.id,
+          email: authUser.email,
+          displayName,
+          isAdmin: emailIsAdmin,
+          plan: "free",
+          maxListings: 0,
+          isSuspended: false,
+        };
+
+        const { data: inserted, error } = await supabase
+          .from("users")
+          .insert([newProfile])
+          .select()
+          .single();
+
+        if (error) {
+          console.warn("Could not insert user profile:", error.message);
+          return newProfile;
+        }
+
+        return inserted;
+      } catch (err) {
+        console.warn("Profile sync error:", err);
+        return {};
       }
-      return res;
-    } catch (err) {
-      console.warn("Popup blocked or failed. Fallback to redirect:", err);
-      if (
-        err.code === "auth/popup-blocked" ||
-        err.code === "auth/popup-closed-by-user" ||
-        err.code === "auth/cancelled-popup-request"
-      ) {
-        await signInWithRedirect(auth, provider);
-      } else {
-        throw err;
-      }
+    },
+    [checkEmailIsAdmin]
+  );
+
+  // Refresh current user's profile & subscription status from Supabase
+  const refreshProfile = useCallback(async () => {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    const u = session?.user;
+    if (!u) return null;
+
+    const userData = await syncUserProfile(u);
+    const userIsAdmin = checkEmailIsAdmin(u.email);
+
+    const nameToDisplay =
+      userData?.displayName ||
+      u.user_metadata?.full_name ||
+      u.user_metadata?.name ||
+      u.email?.split("@")[0] ||
+      "Comrade";
+
+    const mergedUser = {
+      uid: u.id,
+      id: u.id,
+      email: u.email,
+      ...userData,
+      displayName: nameToDisplay,
+      isAdmin: userIsAdmin,
+    };
+
+    setUser(mergedUser);
+    setIsAdmin(userIsAdmin);
+    return mergedUser;
+  }, [syncUserProfile, checkEmailIsAdmin]);
+
+  // Signup (Email + Password)
+  const signup = async (email, password, displayName = "") => {
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        data: { full_name: displayName },
+      },
+    });
+
+    if (error) throw error;
+
+    if (data?.user) {
+      await syncUserProfile(data.user, displayName);
     }
+
+    return data;
   };
 
-  // 🔹 Logout
-  const logout = () => signOut(auth);
+  // Login (Email + Password)
+  const login = async (email, password) => {
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+    if (error) throw error;
+    return data;
+  };
 
-  // 🔹 Process Redirect Result & Monitor Auth State Sequence
+  // Continue with Google
+  const googleSignIn = async () => {
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: window.location.origin,
+        queryParams: {
+          prompt: "select_account",
+        },
+      },
+    });
+
+    if (error) throw error;
+    return data;
+  };
+
+  // Logout
+  const logout = async () => {
+    const { error } = await supabase.auth.signOut();
+    if (error) throw error;
+  };
+
+  // Monitor Auth State & Session
   useEffect(() => {
     let isSubscribed = true;
 
-    const initAuth = async () => {
-      // 1. Process Google Redirect Result First
-      try {
-        const res = await getRedirectResult(auth);
-        if (res?.user) {
-          const udoc = doc(db, "users", res.user.uid);
-          const snap = await getDoc(udoc);
+    const handleSession = async (session) => {
+      if (!isSubscribed) return;
 
-          if (!snap.exists()) {
-            const isFirst = await checkIfFirstUser();
-            await setDoc(udoc, {
-              displayName: res.user.displayName || "",
-              email: res.user.email,
-              isAdmin: isFirst,
-              createdAt: new Date(),
-            });
-          }
-        }
-      } catch (error) {
-        console.error("Error processing Google redirect result:", error);
-      }
+      const u = session?.user;
+      if (u) {
+        const userData = await syncUserProfile(u);
+        const userIsAdmin = checkEmailIsAdmin(u.email);
 
-      // 2. Attach Listener for Current Auth User
-      const unsub = onAuthStateChanged(auth, async (u) => {
-        if (!isSubscribed) return;
-
-        if (u) {
-          let userData = {};
-          let userIsAdmin = false;
-
-          try {
-            const udoc = doc(db, "users", u.uid);
-            const snapshot = await getDoc(udoc);
-            if (snapshot.exists()) {
-              userData = snapshot.data();
-            }
-
-            const adminRef = doc(db, "admins", u.uid);
-            const adminSnap = await getDoc(adminRef);
-
-            userIsAdmin =
-              userData.isAdmin === true ||
-              adminSnap.exists() ||
-              checkEmailIsAdmin(u.email);
-          } catch (error) {
-            console.warn(
-              "Firestore access error, checking email admin status fallback:",
-              error
-            );
-            userIsAdmin = checkEmailIsAdmin(u.email);
-          }
-
-          if (isSubscribed) {
-            const nameToDisplay =
-              userData.displayName ||
-              userData.name ||
-              u.displayName ||
-              u.email?.split("@")[0] ||
-              "Comrade";
-
-            setUser({
-              uid: u.uid,
-              email: u.email,
-              ...userData,
-              displayName: nameToDisplay,
-              isAdmin: userIsAdmin,
-            });
-            setIsAdmin(userIsAdmin);
-          }
-        } else {
-          if (isSubscribed) {
-            setUser(null);
-            setIsAdmin(false);
-          }
-        }
+        const nameToDisplay =
+          userData?.displayName ||
+          u.user_metadata?.full_name ||
+          u.user_metadata?.name ||
+          u.email?.split("@")[0] ||
+          "Comrade";
 
         if (isSubscribed) {
-          setLoading(false);
+          setUser({
+            uid: u.id,
+            id: u.id,
+            email: u.email,
+            ...userData,
+            displayName: nameToDisplay,
+            isAdmin: userIsAdmin,
+          });
+          setIsAdmin(userIsAdmin);
         }
-      });
+      } else if (isSubscribed) {
+        setUser(null);
+        setIsAdmin(false);
+      }
 
-      return unsub;
+      if (isSubscribed) {
+        setLoading(false);
+      }
     };
 
-    let unsubFn;
-    initAuth().then((unsub) => {
-      unsubFn = unsub;
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      handleSession(session);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      handleSession(session);
     });
 
     return () => {
       isSubscribed = false;
-      if (unsubFn) unsubFn();
+      subscription.unsubscribe();
     };
-  }, []);
-
-  const value = {
-    user,
-    signup,
-    login,
-    logout,
-    googleSignIn,
-    isAdmin,
-  };
+  }, [syncUserProfile, checkEmailIsAdmin]);
 
   return (
-    <AuthContext.Provider value={value}>
-      {!loading ? (
-        children
-      ) : (
-        <div className="flex h-screen items-center justify-center bg-soko-cream">
-          <div className="h-12 w-12 animate-spin rounded-full border-4 border-[#ffb800] border-t-[#00a651]"></div>
-        </div>
-      )}
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        isAdmin,
+        signup,
+        login,
+        googleSignIn,
+        logout,
+        refreshProfile,
+      }}
+    >
+      {!loading && children}
     </AuthContext.Provider>
   );
 }

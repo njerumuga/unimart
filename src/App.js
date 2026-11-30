@@ -9,10 +9,11 @@ import ItemDetails from "./pages/ItemDetails";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
 import Profile from "./pages/Profile";
-import AdminPage from "./pages/AdminPage"; // ✅ Import your admin page
-import SellerProfile from "./pages/SellerProfile"; // ✅ Import seller profile page
-import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
+import AdminPage from "./pages/AdminPage";
+import SellerProfile from "./pages/SellerProfile";
+import Subscribe from "./pages/Subscribe";
 import Advertise from "./pages/Advertise";
+import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
 
 function App() {
     return (
@@ -28,11 +29,12 @@ function App() {
                         <Route path="/login" element={<Login />} />
                         <Route path="/signup" element={<Signup />} />
                         <Route path="/profile" element={<Profile />} />
+                        <Route path="/subscribe" element={<Subscribe />} />
 
-                        {/* ✅ Seller Profile route */}
+                        {/* Seller Profile route */}
                         <Route path="/seller/:sellerId" element={<SellerProfile />} />
 
-                        {/* ✅ Admin-only route */}
+                        {/* Admin-only route */}
                         <Route path="/admin" element={<AdminPage />} />
                         <Route path="/advertise" element={<Advertise />} />
                     </Routes>

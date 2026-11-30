@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { db } from "../firebase";
-import { doc, updateDoc } from "firebase/firestore";
+import { supabase } from "../supabase";
 import { categories } from "../data/categories";
 import { locations } from "../data/locations";
 import { uploadMultipleToCloudinary } from "../cloudinary";
@@ -52,7 +51,11 @@ export default function EditItemModal({ isOpen, onClose, item, onUpdated }) {
       if (Array.isArray(item.media) && item.media.length > 0) {
         mediaArr = [...item.media];
       } else if (Array.isArray(item.imageUrls) && item.imageUrls.length > 0) {
-        mediaArr = item.imageUrls.map((url) => ({ url, type: "image", name: "Photo" }));
+        mediaArr = item.imageUrls.map((url) => ({
+          url,
+          type: "image",
+          name: "Photo",
+        }));
       } else if (item.imageUrl) {
         mediaArr = [{ url: item.imageUrl, type: "image", name: "Photo" }];
       }
@@ -126,7 +129,9 @@ export default function EditItemModal({ isOpen, onClose, item, onUpdated }) {
         const uploadedResults = await uploadMultipleToCloudinary(
           rawFiles,
           (completed, total, percent) => {
-            setUploadStatus(`Uploading media ${completed}/${total} (${percent}%)...`);
+            setUploadStatus(
+              `Uploading media ${completed}/${total} (${percent}%)...`
+            );
           }
         );
         finalMedia = [...finalMedia, ...uploadedResults];
@@ -141,7 +146,8 @@ export default function EditItemModal({ isOpen, onClose, item, onUpdated }) {
       const videoMedia = finalMedia.find((m) => m.type === "video");
       const videoUrl = videoMedia ? videoMedia.url : "";
 
-      const primaryImageUrl = imageUrls[0] || (finalMedia[0] ? finalMedia[0].url : "");
+      const primaryImageUrl =
+        imageUrls[0] || (finalMedia[0] ? finalMedia[0].url : "");
 
       const updatePayload = {
         title: form.title.trim(),
@@ -163,8 +169,12 @@ export default function EditItemModal({ isOpen, onClose, item, onUpdated }) {
         updatePayload.isFeatured = form.isFeatured;
       }
 
-      const itemRef = doc(db, "items", item.id);
-      await updateDoc(itemRef, updatePayload);
+      const { error: updateError } = await supabase
+        .from("items")
+        .update(updatePayload)
+        .eq("id", item.id);
+
+      if (updateError) throw updateError;
 
       alert("✅ Listing updated successfully!");
       if (onUpdated) onUpdated({ id: item.id, ...updatePayload });
@@ -179,7 +189,7 @@ export default function EditItemModal({ isOpen, onClose, item, onUpdated }) {
   };
 
   return (
-    <div 
+    <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm animate-fadeIn"
       onClick={onClose}
     >
@@ -204,8 +214,18 @@ export default function EditItemModal({ isOpen, onClose, item, onUpdated }) {
             onClick={onClose}
             className="rounded-full p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 transition"
           >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M6 18L18 6M6 6l12 12" />
+            <svg
+              className="w-5 h-5"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="2.5"
+                d="M6 18L18 6M6 6l12 12"
+              />
             </svg>
           </button>
         </div>
@@ -230,7 +250,11 @@ export default function EditItemModal({ isOpen, onClose, item, onUpdated }) {
                       🎬 Video
                     </div>
                   ) : (
-                    <img src={m.url} alt="media" className="w-full h-full object-cover" />
+                    <img
+                      src={m.url}
+                      alt="media"
+                      className="w-full h-full object-cover"
+                    />
                   )}
                   <button
                     type="button"
@@ -258,7 +282,11 @@ export default function EditItemModal({ isOpen, onClose, item, onUpdated }) {
                       🎬 New Vid
                     </div>
                   ) : (
-                    <img src={nf.preview} alt="preview" className="w-full h-full object-cover" />
+                    <img
+                      src={nf.preview}
+                      alt="preview"
+                      className="w-full h-full object-cover"
+                    />
                   )}
                   <button
                     type="button"
@@ -277,7 +305,9 @@ export default function EditItemModal({ isOpen, onClose, item, onUpdated }) {
               {existingMedia.length + newFiles.length < 8 && (
                 <label className="cursor-pointer aspect-square rounded-xl border-2 border-dashed border-gray-300 dark:border-gray-600 hover:border-[#00a651] flex flex-col items-center justify-center text-center p-2 text-gray-500 hover:text-[#00a651] transition">
                   <span className="text-xl">➕</span>
-                  <span className="text-[10px] font-black uppercase mt-1">Add File</span>
+                  <span className="text-[10px] font-black uppercase mt-1">
+                    Add File
+                  </span>
                   <input
                     type="file"
                     accept="image/*,video/*"
@@ -348,7 +378,9 @@ export default function EditItemModal({ isOpen, onClose, item, onUpdated }) {
               </label>
               <select
                 value={form.condition}
-                onChange={(e) => setForm({ ...form, condition: e.target.value })}
+                onChange={(e) =>
+                  setForm({ ...form, condition: e.target.value })
+                }
                 className="w-full rounded-2xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-3 text-xs sm:text-sm font-bold text-gray-900 dark:text-white outline-none focus:border-[#00a651]"
               >
                 {conditions.map((cond) => (
@@ -365,7 +397,9 @@ export default function EditItemModal({ isOpen, onClose, item, onUpdated }) {
               </label>
               <select
                 value={form.locationZone}
-                onChange={(e) => setForm({ ...form, locationZone: e.target.value })}
+                onChange={(e) =>
+                  setForm({ ...form, locationZone: e.target.value })
+                }
                 className="w-full rounded-2xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-3 text-xs sm:text-sm font-bold text-gray-900 dark:text-white outline-none focus:border-[#00a651]"
               >
                 {locations.map((loc) => (
@@ -385,7 +419,9 @@ export default function EditItemModal({ isOpen, onClose, item, onUpdated }) {
             <input
               type="text"
               value={form.sellerPhone}
-              onChange={(e) => setForm({ ...form, sellerPhone: e.target.value })}
+              onChange={(e) =>
+                setForm({ ...form, sellerPhone: e.target.value })
+              }
               required
               placeholder="e.g. 0712345678"
               className="w-full rounded-2xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-3 text-xs sm:text-sm font-semibold text-gray-900 dark:text-white outline-none focus:border-[#00a651]"
@@ -400,7 +436,9 @@ export default function EditItemModal({ isOpen, onClose, item, onUpdated }) {
             <textarea
               rows="3"
               value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              onChange={(e) =>
+                setForm({ ...form, description: e.target.value })
+              }
               placeholder="Key specifications, reason for selling, hostel location..."
               className="w-full rounded-2xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-3 text-xs sm:text-sm font-medium text-gray-900 dark:text-white outline-none focus:border-[#00a651]"
             />
@@ -413,7 +451,9 @@ export default function EditItemModal({ isOpen, onClose, item, onUpdated }) {
                 <input
                   type="checkbox"
                   checked={form.isApproved}
-                  onChange={(e) => setForm({ ...form, isApproved: e.target.checked })}
+                  onChange={(e) =>
+                    setForm({ ...form, isApproved: e.target.checked })
+                  }
                   className="rounded text-[#00a651] focus:ring-[#00a651]"
                 />
                 <span>✓ Approved (Live)</span>
@@ -423,7 +463,9 @@ export default function EditItemModal({ isOpen, onClose, item, onUpdated }) {
                 <input
                   type="checkbox"
                   checked={form.isFeatured}
-                  onChange={(e) => setForm({ ...form, isFeatured: e.target.checked })}
+                  onChange={(e) =>
+                    setForm({ ...form, isFeatured: e.target.checked })
+                  }
                   className="rounded text-[#ffb800] focus:ring-[#ffb800]"
                 />
                 <span>⭐ Featured</span>

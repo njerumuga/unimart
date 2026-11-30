@@ -1,6 +1,5 @@
 import React, { useState } from "react";
-import { db } from "../firebase";
-import { collection, addDoc, serverTimestamp } from "firebase/firestore";
+import { supabase } from "../supabase";
 import { useAuth } from "../contexts/AuthContext";
 import { uploadMultipleToCloudinary } from "../cloudinary";
 
@@ -83,7 +82,7 @@ export default function SellerRatingModal({
       const imageUrls = uploadedMedia
         .filter((m) => m.type === "image")
         .map((m) => m.url);
-      
+
       const videoMedia = uploadedMedia.find((m) => m.type === "video");
       const videoUrl = videoMedia ? videoMedia.url : "";
 
@@ -91,20 +90,24 @@ export default function SellerRatingModal({
 
       setUploadStatus("Saving your review...");
 
-      await addDoc(collection(db, "reviews"), {
-        sellerId,
-        reviewerId: user.uid,
-        reviewerName: user.displayName || user.email?.split("@")[0] || "Verified Comrade",
-        rating: Number(rating),
-        comment: comment.trim(),
-        itemId: selectedItemId || null,
-        itemTitle: selectedItem ? selectedItem.title : null,
-        media: uploadedMedia,
-        images: imageUrls,
-        imageUrl: imageUrls[0] || "",
-        videoUrl: videoUrl,
-        createdAt: serverTimestamp(),
-      });
+      const { error: reviewError } = await supabase.from("reviews").insert([
+        {
+          sellerId,
+          reviewerId: user.uid,
+          reviewerName:
+            user.displayName || user.email?.split("@")[0] || "Verified Comrade",
+          rating: Number(rating),
+          comment: comment.trim(),
+          itemId: selectedItemId || null,
+          itemTitle: selectedItem ? selectedItem.title : null,
+          media: uploadedMedia,
+          images: imageUrls,
+          imageUrl: imageUrls[0] || "",
+          videoUrl: videoUrl,
+        },
+      ]);
+
+      if (reviewError) throw reviewError;
 
       alert("Thank you! Review submitted successfully.");
       setComment("");
@@ -127,7 +130,9 @@ export default function SellerRatingModal({
       <div className="w-full max-w-lg rounded-[32px] bg-white p-6 sm:p-8 shadow-2xl border border-gray-100 my-8">
         <div className="flex items-center justify-between border-b border-gray-100 pb-4">
           <div>
-            <span className="text-[10px] font-black uppercase tracking-widest text-[#00a651]">Verified Feedback</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-[#00a651]">
+              Verified Feedback
+            </span>
             <h3 className="text-lg font-black text-gray-900">
               Rate & Review {sellerName || "Seller"}
             </h3>
@@ -201,9 +206,12 @@ export default function SellerRatingModal({
           {/* Review Photos & Video Proof Upload */}
           <div>
             <label className="block text-xs font-black uppercase tracking-wider text-gray-700 mb-2">
-              Attach Photos or Video Proof ({files.length}/4) <span className="text-gray-400 font-normal lowercase">(optional)</span>
+              Attach Photos or Video Proof ({files.length}/4){" "}
+              <span className="text-gray-400 font-normal lowercase">
+                (optional)
+              </span>
             </label>
-            
+
             <div className="space-y-3">
               <div className="rounded-2xl border-2 border-dashed border-gray-200 p-4 text-center hover:border-[#00a651] transition bg-gray-50/50">
                 <input
@@ -214,7 +222,10 @@ export default function SellerRatingModal({
                   onChange={handleFileChange}
                   className="hidden"
                 />
-                <label htmlFor="review-media-upload" className="cursor-pointer block space-y-1">
+                <label
+                  htmlFor="review-media-upload"
+                  className="cursor-pointer block space-y-1"
+                >
                   <div className="text-xl">📸 🎥</div>
                   <p className="text-xs font-bold text-gray-700">
                     Add photos of received product or unboxing video
@@ -235,7 +246,9 @@ export default function SellerRatingModal({
                     >
                       {item.type === "video" ? (
                         <div className="w-full h-full bg-black flex items-center justify-center">
-                          <span className="text-white text-[10px] font-black">▶ Video</span>
+                          <span className="text-white text-[10px] font-black">
+                            ▶ Video
+                          </span>
                         </div>
                       ) : (
                         <img

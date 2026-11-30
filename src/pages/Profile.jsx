@@ -1,14 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useAuth } from "../contexts/AuthContext";
-import { db } from "../firebase";
-import {
-  collection,
-  query,
-  where,
-  onSnapshot,
-  doc,
-  deleteDoc,
-} from "firebase/firestore";
+import { supabase } from "../supabase";
 import { Link, useNavigate } from "react-router-dom";
 import AdminModal from "../components/AdminModal";
 import EditItemModal from "../components/EditItemModal";
@@ -27,23 +19,35 @@ export default function Profile() {
       return;
     }
 
-    const q = query(
-      collection(db, "items"),
-      where("userId", "==", user.uid)
-    );
-    const unsub = onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        setItems(list);
-        setLoading(false);
-      },
-      (err) => {
-        console.error("Error fetching user profile items:", err);
-        setLoading(false);
+    const fetchUserItems = async () => {
+      const { data, error } = await supabase
+        .from("items")
+        .select("*")
+        .eq("userId", user.uid)
+        .order("createdAt", { ascending: false });
+
+      if (error) {
+        console.error("Error fetching user profile items:", error);
+      } else {
+        setItems(data || []);
       }
-    );
-    return () => unsub();
+      setLoading(false);
+    };
+
+    fetchUserItems();
+
+    const channel = supabase
+      .channel(`profile-items-${user.uid}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "items" },
+        fetchUserItems
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, [user]);
 
   const handleLogout = async () => {
@@ -60,7 +64,8 @@ export default function Profile() {
     if (!confirmDelete) return;
 
     try {
-      await deleteDoc(doc(db, "items", itemId));
+      const { error } = await supabase.from("items").delete().eq("id", itemId);
+      if (error) throw error;
     } catch (err) {
       console.error("Failed to delete item:", err);
       alert("Could not delete item: " + err.message);

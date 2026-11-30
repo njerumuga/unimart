@@ -1,25 +1,22 @@
 import React, { useEffect, useState } from "react";
-import { db } from "../firebase";
-import {
-  collection,
-  query,
-  where,
-  onSnapshot,
-  updateDoc,
-  deleteDoc,
-  doc,
-  addDoc,
-  serverTimestamp,
-} from "firebase/firestore";
+import { supabase } from "../supabase";
 import { uploadToCloudinary } from "../cloudinary";
+import { useAuth } from "../contexts/AuthContext";
 import EditItemModal from "./EditItemModal";
 
 export default function AdminModal({ isOpen, onClose }) {
-  const [activeTab, setActiveTab] = useState("pending");
+  const { user, isAdmin } = useAuth();
+  const hasAdminAccess =
+    isAdmin || user?.email?.toLowerCase() === "knjeru13@gmail.com";
+
+  const [activeTab, setActiveTab] = useState("users");
   const [pendingItems, setPendingItems] = useState([]);
   const [featuredItems, setFeaturedItems] = useState([]);
   const [allItems, setAllItems] = useState([]);
   const [activeBanners, setActiveBanners] = useState([]);
+  const [usersList, setUsersList] = useState([]);
+  const [paymentsList, setPaymentsList] = useState([]);
+  const [userSearch, setUserSearch] = useState("");
 
   // Banner form state
   const [bannerForm, setBannerForm] = useState({
@@ -35,85 +32,160 @@ export default function AdminModal({ isOpen, onClose }) {
   // Edit item state
   const [editingItem, setEditingItem] = useState(null);
 
-  // Fetch pending items
   useEffect(() => {
-    if (!isOpen) return;
-    const q = query(collection(db, "items"), where("isApproved", "==", false));
-    const unsub = onSnapshot(q, (snap) => {
-      const arr = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setPendingItems(arr);
-    }, (err) => console.error("Error fetching pending:", err));
-    return () => unsub();
-  }, [isOpen]);
+    if (!isOpen || !hasAdminAccess) return;
 
-  // Fetch featured items
-  useEffect(() => {
-    if (!isOpen) return;
-    const q = query(collection(db, "items"), where("isFeatured", "==", true));
-    const unsub = onSnapshot(q, (snap) => {
-      const arr = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setFeaturedItems(arr);
-    }, (err) => console.error("Error fetching featured:", err));
-    return () => unsub();
-  }, [isOpen]);
+    const fetchModalData = async () => {
+      const { data: itemsData } = await supabase
+        .from("items")
+        .select("*")
+        .order("createdAt", { ascending: false });
 
-  // Fetch all live approved items
-  useEffect(() => {
-    if (!isOpen) return;
-    const q = query(collection(db, "items"), where("isApproved", "==", true));
-    const unsub = onSnapshot(q, (snap) => {
-      const arr = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setAllItems(arr);
-    }, (err) => console.error("Error fetching live items:", err));
-    return () => unsub();
-  }, [isOpen]);
+      if (itemsData) {
+        setPendingItems(itemsData.filter((i) => i.isApproved === false));
+        setFeaturedItems(itemsData.filter((i) => i.isFeatured === true));
+        setAllItems(itemsData.filter((i) => i.isApproved === true));
+      }
 
-  // Fetch active banners from banners collection and items collection
-  useEffect(() => {
-    if (!isOpen) return;
-    let unsubBanners = () => {};
-    let unsubItemBanners = () => {};
+      const { data: bannersData } = await supabase
+        .from("banners")
+        .select("*")
+        .order("createdAt", { ascending: false });
 
+      const itemBanners = (itemsData || []).filter((i) => i.isBanner === true);
+      const map = new Map();
+      [...(bannersData || []), ...itemBanners].forEach((b) =>
+        map.set(b.id || b.title, b)
+      );
+      setActiveBanners(Array.from(map.values()));
+
+      const { data: usersData } = await supabase
+        .from("users")
+        .select("*")
+        .order("createdAt", { ascending: false });
+      if (usersData) setUsersList(usersData);
+
+      const { data: paymentsData } = await supabase
+        .from("payments")
+        .select("*")
+        .order("createdAt", { ascending: false });
+      if (paymentsData) setPaymentsList(paymentsData);
+    };
+
+    fetchModalData();
+
+    const channel = supabase
+      .channel("admin-modal-realtime")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "items" },
+        fetchModalData
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "banners" },
+        fetchModalData
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "users" },
+        fetchModalData
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "payments" },
+        fetchModalData
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [isOpen, hasAdminAccess]);
+
+  // Grant Free 30-Day Subscription
+  const handleGrantFreePlan = async (userId, email, days = 30, maxListings = 10) => {
     try {
-      const q = query(collection(db, "banners"));
-      unsubBanners = onSnapshot(q, (snap) => {
-        const arr = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        setActiveBanners((prev) => {
-          const map = new Map();
-          [...arr, ...prev].forEach((b) => map.set(b.id || b.title, b));
-          return Array.from(map.values());
-        });
-      }, (err) => {
-        console.warn("Banners collection listen failed, trying items fallback:", err);
-      });
-    } catch (e) {
-      console.warn("Could not query banners:", e);
+      const expiresAt = new Date();
+      expiresAt.setDate(expiresAt.getDate() + days);
+
+      const { error } = await supabase
+        .from("users")
+        .update({
+          plan: "promo_free",
+          maxListings,
+          planExpiresAt: expiresAt.toISOString(),
+          isSuspended: false,
+        })
+        .eq("id", userId);
+
+      if (error) throw error;
+      alert(`🎁 Granted ${days} days free (${maxListings} listings) to ${email || userId}!`);
+    } catch (err) {
+      alert("Error granting free plan: " + err.message);
+    }
+  };
+
+  // Revoke Plan
+  const handleRevokePlan = async (userId) => {
+    if (!window.confirm("Remove this seller's active subscription?")) return;
+    try {
+      const { error } = await supabase
+        .from("users")
+        .update({
+          plan: "free",
+          maxListings: 0,
+          planExpiresAt: null,
+        })
+        .eq("id", userId);
+      if (error) throw error;
+      alert("Subscription removed.");
+    } catch (err) {
+      alert("Error: " + err.message);
+    }
+  };
+
+  // Suspend or Reinstate Seller
+  const handleToggleSuspend = async (userId, currentSuspended) => {
+    const nextSuspended = !currentSuspended;
+    if (
+      nextSuspended &&
+      !window.confirm("⛔ Suspend this user and hide all their listings?")
+    ) {
+      return;
     }
 
     try {
-      const qItems = query(collection(db, "items"), where("isBanner", "==", true));
-      unsubItemBanners = onSnapshot(qItems, (snap) => {
-        const arr = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        setActiveBanners((prev) => {
-          const map = new Map();
-          [...prev, ...arr].forEach((b) => map.set(b.id || b.title, b));
-          return Array.from(map.values());
-        });
-      }, (err) => {
-        console.warn("Items banner query error:", err);
-      });
-    } catch (e) {}
+      const { error } = await supabase
+        .from("users")
+        .update({ isSuspended: nextSuspended })
+        .eq("id", userId);
+      if (error) throw error;
 
-    return () => {
-      unsubBanners();
-      unsubItemBanners();
-    };
-  }, [isOpen]);
+      if (nextSuspended) {
+        await supabase
+          .from("items")
+          .update({ isApproved: false })
+          .eq("userId", userId);
+      }
+
+      alert(
+        nextSuspended
+          ? "⛔ User suspended and listings hidden."
+          : "✅ User reinstated."
+      );
+    } catch (err) {
+      alert("Error: " + err.message);
+    }
+  };
 
   const handleDecision = async (id, approved) => {
     try {
-      const ref = doc(db, "items", id);
-      await updateDoc(ref, { isApproved: approved });
+      const { error } = await supabase
+        .from("items")
+        .update({ isApproved: approved })
+        .eq("id", id);
+      if (error) throw error;
       alert(approved ? "✅ Approved and published to SokoHub feed!" : "❌ Rejected");
     } catch (err) {
       alert("Error: " + err.message);
@@ -123,7 +195,8 @@ export default function AdminModal({ isOpen, onClose }) {
   const handleDelete = async (id) => {
     if (!window.confirm("🗑️ Permanently delete this listing?")) return;
     try {
-      await deleteDoc(doc(db, "items", id));
+      const { error } = await supabase.from("items").delete().eq("id", id);
+      if (error) throw error;
       alert("✅ Listing deleted successfully");
     } catch (err) {
       alert("Error deleting: " + err.message);
@@ -133,15 +206,20 @@ export default function AdminModal({ isOpen, onClose }) {
   const handleDeleteBanner = async (bannerId, bannerTitle) => {
     if (!window.confirm("🗑️ Delete this ad banner?")) return;
     try {
-      await deleteDoc(doc(db, "banners", bannerId)).catch(() => {});
-      await deleteDoc(doc(db, "items", bannerId)).catch(() => {});
+      await supabase.from("banners").delete().eq("id", bannerId);
+      await supabase.from("items").delete().eq("id", bannerId);
 
-      setActiveBanners((prev) => prev.filter((b) => b.id !== bannerId && b.title !== bannerTitle));
+      setActiveBanners((prev) =>
+        prev.filter((b) => b.id !== bannerId && b.title !== bannerTitle)
+      );
 
-      // Remove from localStorage
       try {
-        const localCached = JSON.parse(localStorage.getItem("sokohub_active_banners") || "[]");
-        const filtered = localCached.filter((b) => b.id !== bannerId && b.title !== bannerTitle);
+        const localCached = JSON.parse(
+          localStorage.getItem("sokohub_active_banners") || "[]"
+        );
+        const filtered = localCached.filter(
+          (b) => b.id !== bannerId && b.title !== bannerTitle
+        );
         localStorage.setItem("sokohub_active_banners", JSON.stringify(filtered));
       } catch (e) {}
 
@@ -154,8 +232,11 @@ export default function AdminModal({ isOpen, onClose }) {
 
   const handleToggleFeatured = async (id, currentFeatured) => {
     try {
-      const ref = doc(db, "items", id);
-      await updateDoc(ref, { isFeatured: !currentFeatured });
+      const { error } = await supabase
+        .from("items")
+        .update({ isFeatured: !currentFeatured })
+        .eq("id", id);
+      if (error) throw error;
     } catch (err) {
       alert("Error: " + err.message);
     }
@@ -196,14 +277,12 @@ export default function AdminModal({ isOpen, onClose }) {
         details: bannerForm.details.trim(),
         phone: bannerForm.phone.trim(),
         imageUrl: imageUrl || "",
-        createdAt: serverTimestamp(),
         active: true,
         category: "AdBanner",
       };
 
-      // Always save to items collection with isBanner: true so all regular users receive it via public items feed
-      try {
-        await addDoc(collection(db, "items"), {
+      await supabase.from("items").insert([
+        {
           ...bannerData,
           price: 0,
           description: bannerForm.details.trim(),
@@ -213,26 +292,18 @@ export default function AdminModal({ isOpen, onClose }) {
           isApproved: true,
           isFeatured: true,
           locationZone: "Main Gate",
-        });
-      } catch (itemsErr) {
-        console.warn("Could not write to items collection:", itemsErr);
-      }
+        },
+      ]);
 
-      // Also save to banners collection
-      try {
-        await addDoc(collection(db, "banners"), bannerData);
-      } catch (permissionErr) {
-        console.warn("Direct banners collection failed:", permissionErr);
-      }
+      await supabase.from("banners").insert([bannerData]);
 
-      // Also save in local storage cache for immediate local preview
       try {
-        const localCached = JSON.parse(localStorage.getItem("sokohub_active_banners") || "[]");
+        const localCached = JSON.parse(
+          localStorage.getItem("sokohub_active_banners") || "[]"
+        );
         localCached.unshift({ ...bannerData, id: "local_" + Date.now() });
         localStorage.setItem("sokohub_active_banners", JSON.stringify(localCached));
-      } catch (storageErr) {
-        console.warn("Storage cache note:", storageErr);
-      }
+      } catch (storageErr) {}
 
       alert("🎉 Business Spotlight Banner published successfully!");
       setBannerForm({ title: "", details: "", phone: "" });
@@ -246,23 +317,42 @@ export default function AdminModal({ isOpen, onClose }) {
     }
   };
 
-  if (!isOpen) return null;
+  if (!isOpen || !hasAdminAccess) return null;
+
+  const filteredUsers = usersList.filter((u) => {
+    if (!userSearch.trim()) return true;
+    const q = userSearch.toLowerCase();
+    return (
+      (u.email || "").toLowerCase().includes(q) ||
+      (u.displayName || "").toLowerCase().includes(q) ||
+      (u.plan || "").toLowerCase().includes(q)
+    );
+  });
+
+  const totalRevenue = paymentsList
+    .filter((p) => p.status === "completed")
+    .reduce((sum, p) => sum + Number(p.amount || 0), 0);
 
   return (
     <>
-      <div 
+      <div
         className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-fadeIn"
         onClick={onClose}
       >
-        <div 
-          className="relative w-full max-w-2xl rounded-[32px] bg-[#f0ecf4] dark:bg-[#1f2937] p-6 sm:p-8 shadow-2xl transition-all max-h-[90vh] flex flex-col"
+        <div
+          className="relative w-full max-w-3xl rounded-[32px] bg-[#f0ecf4] dark:bg-[#1f2937] p-6 sm:p-8 shadow-2xl transition-all max-h-[90vh] flex flex-col"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}
           <div className="flex items-center justify-between pb-3 border-b border-gray-200 dark:border-gray-700">
-            <h3 className="text-lg font-black text-gray-900 dark:text-white flex items-center gap-2">
-              <span>⚙️</span> SokoHub Admin Panel
-            </h3>
+            <div>
+              <h3 className="text-lg font-black text-gray-900 dark:text-white flex items-center gap-2">
+                <span>⚙️</span> SokoHub Admin Console
+              </h3>
+              <p className="text-[11px] font-bold text-[#00a651]">
+                Admin: knjeru13@gmail.com • M-Pesa Revenue: KSh {totalRevenue.toLocaleString()}
+              </p>
+            </div>
             <button
               onClick={onClose}
               className="rounded-full p-1.5 text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-700 transition"
@@ -274,20 +364,40 @@ export default function AdminModal({ isOpen, onClose }) {
           </div>
 
           {/* Navigation Tabs */}
-          <div className="flex border-b border-gray-200 dark:border-gray-700 mt-3 text-xs font-black overflow-x-auto no-scrollbar gap-1">
+          <div className="flex border-b border-gray-200 dark:border-gray-700 mt-3 text-[11px] font-black overflow-x-auto no-scrollbar gap-1">
             <button
-              onClick={() => setActiveTab("pending")}
-              className={`flex-1 min-w-[90px] py-2.5 text-center transition border-b-2 uppercase tracking-wider ${
-                activeTab === "pending"
+              onClick={() => setActiveTab("users")}
+              className={`flex-1 min-w-[100px] py-2.5 text-center transition border-b-2 uppercase tracking-wider ${
+                activeTab === "users"
                   ? "border-[#00a651] text-[#00a651]"
                   : "border-transparent text-gray-500 hover:text-gray-900 dark:hover:text-white"
               }`}
             >
-              Pending ({pendingItems.length})
+              👥 Users & Plans ({usersList.length})
+            </button>
+            <button
+              onClick={() => setActiveTab("payments")}
+              className={`flex-1 min-w-[95px] py-2.5 text-center transition border-b-2 uppercase tracking-wider ${
+                activeTab === "payments"
+                  ? "border-emerald-600 text-emerald-600"
+                  : "border-transparent text-gray-500 hover:text-gray-900 dark:hover:text-white"
+              }`}
+            >
+              💳 M-Pesa ({paymentsList.length})
+            </button>
+            <button
+              onClick={() => setActiveTab("all")}
+              className={`flex-1 min-w-[85px] py-2.5 text-center transition border-b-2 uppercase tracking-wider ${
+                activeTab === "all"
+                  ? "border-blue-600 text-blue-600"
+                  : "border-transparent text-gray-500 hover:text-gray-900 dark:hover:text-white"
+              }`}
+            >
+              Live ({allItems.length})
             </button>
             <button
               onClick={() => setActiveTab("featured")}
-              className={`flex-1 min-w-[90px] py-2.5 text-center transition border-b-2 uppercase tracking-wider ${
+              className={`flex-1 min-w-[85px] py-2.5 text-center transition border-b-2 uppercase tracking-wider ${
                 activeTab === "featured"
                   ? "border-[#ffb800] text-amber-600 dark:text-[#ffb800]"
                   : "border-transparent text-gray-500 hover:text-gray-900 dark:hover:text-white"
@@ -296,37 +406,175 @@ export default function AdminModal({ isOpen, onClose }) {
               Featured ({featuredItems.length})
             </button>
             <button
-              onClick={() => setActiveTab("all")}
-              className={`flex-1 min-w-[90px] py-2.5 text-center transition border-b-2 uppercase tracking-wider ${
-                activeTab === "all"
-                  ? "border-blue-600 text-blue-600"
+              onClick={() => setActiveTab("pending")}
+              className={`flex-1 min-w-[85px] py-2.5 text-center transition border-b-2 uppercase tracking-wider ${
+                activeTab === "pending"
+                  ? "border-amber-600 text-amber-600"
                   : "border-transparent text-gray-500 hover:text-gray-900 dark:hover:text-white"
               }`}
             >
-              All Live ({allItems.length})
+              Hidden ({pendingItems.length})
             </button>
             <button
               onClick={() => setActiveTab("banner")}
-              className={`flex-1 min-w-[100px] py-2.5 text-center transition border-b-2 uppercase tracking-wider ${
+              className={`flex-1 min-w-[95px] py-2.5 text-center transition border-b-2 uppercase tracking-wider ${
                 activeTab === "banner"
                   ? "border-[#00a651] text-[#00a651]"
                   : "border-transparent text-gray-500 hover:text-gray-900 dark:hover:text-white"
               }`}
             >
-              📢 Post Ad / Banners ({activeBanners.length})
+              📢 Banners ({activeBanners.length})
             </button>
           </div>
 
           {/* Content Body */}
           <div className="flex-1 overflow-y-auto py-4 space-y-4 pr-1">
-            {/* PENDING TAB */}
+            {/* USERS & FREE SUBSCRIPTIONS TAB */}
+            {activeTab === "users" && (
+              <div className="space-y-3">
+                <input
+                  type="text"
+                  placeholder="Search user by email, name, or plan..."
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  className="w-full rounded-2xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2.5 text-xs font-medium outline-none focus:border-[#00a651]"
+                />
+
+                {filteredUsers.map((u) => {
+                  const isActivePlan =
+                    u.planExpiresAt && new Date(u.planExpiresAt) > new Date();
+                  return (
+                    <div
+                      key={u.id}
+                      className="rounded-2xl bg-white dark:bg-gray-800 p-4 border border-gray-100 dark:border-gray-700 shadow-sm space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h4 className="text-xs font-black text-gray-900 dark:text-white truncate">
+                            {u.displayName || "Campus Seller"}
+                          </h4>
+                          <p className="text-[11px] text-gray-500 truncate">
+                            {u.email}
+                          </p>
+                          <div className="flex items-center gap-2 mt-1 flex-wrap">
+                            <span
+                              className={`rounded-md px-2 py-0.5 text-[10px] font-black uppercase ${
+                                isActivePlan
+                                  ? "bg-green-100 text-[#00a651]"
+                                  : "bg-gray-100 text-gray-600"
+                              }`}
+                            >
+                              Plan: {u.plan || "free"} ({u.maxListings || 0} items)
+                            </span>
+                            {isActivePlan && (
+                              <span className="text-[10px] text-gray-400">
+                                Expires:{" "}
+                                {new Date(u.planExpiresAt).toLocaleDateString()}
+                              </span>
+                            )}
+                            {u.isSuspended && (
+                              <span className="rounded-md bg-red-100 text-red-600 px-2 py-0.5 text-[10px] font-black uppercase">
+                                SUSPENDED
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2 pt-2 border-t border-gray-100 dark:border-gray-700">
+                        <button
+                          onClick={() => handleGrantFreePlan(u.id, u.email, 30, 10)}
+                          className="rounded-xl bg-[#00a651] hover:bg-emerald-600 text-white px-3 py-1.5 text-[10px] font-black uppercase transition"
+                        >
+                          🎁 Free 30d (10 Items)
+                        </button>
+                        <button
+                          onClick={() => handleGrantFreePlan(u.id, u.email, 30, 999)}
+                          className="rounded-xl bg-[#ffb800] hover:bg-amber-400 text-black px-3 py-1.5 text-[10px] font-black uppercase transition"
+                        >
+                          👑 Free 30d Pro
+                        </button>
+                        {isActivePlan && (
+                          <button
+                            onClick={() => handleRevokePlan(u.id)}
+                            className="rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1.5 text-[10px] font-bold uppercase transition"
+                          >
+                            End Plan
+                          </button>
+                        )}
+                        <button
+                          onClick={() => handleToggleSuspend(u.id, u.isSuspended)}
+                          className={`rounded-xl px-3 py-1.5 text-[10px] font-bold uppercase transition ${
+                            u.isSuspended
+                              ? "bg-blue-50 text-blue-600"
+                              : "bg-red-50 text-red-600 hover:bg-red-100"
+                          }`}
+                        >
+                          {u.isSuspended ? "Reinstate" : "⛔ Suspend"}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* M-PESA PAYMENTS LEDGER TAB */}
+            {activeTab === "payments" && (
+              <div className="space-y-3">
+                {paymentsList.length === 0 ? (
+                  <p className="py-12 text-center text-xs text-gray-500">
+                    No M-Pesa transactions recorded yet.
+                  </p>
+                ) : (
+                  paymentsList.map((p) => (
+                    <div
+                      key={p.id}
+                      className="rounded-2xl bg-white dark:bg-gray-800 p-4 border border-gray-100 dark:border-gray-700 shadow-sm flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`rounded-md px-2 py-0.5 text-[10px] font-black uppercase ${
+                              p.status === "completed"
+                                ? "bg-green-100 text-[#00a651]"
+                                : p.status === "failed"
+                                ? "bg-red-100 text-red-600"
+                                : "bg-amber-100 text-amber-800"
+                            }`}
+                          >
+                            {p.status}
+                          </span>
+                          <span className="text-xs font-black text-gray-900 dark:text-white">
+                            KSh {Number(p.amount || 0).toLocaleString()} ({p.plan})
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-gray-500 mt-1">
+                          Phone: {p.phone} • {p.userEmail || p.userId}
+                        </p>
+                        {p.mpesaReceiptNumber && (
+                          <p className="text-[11px] font-bold text-[#00a651]">
+                            Receipt: {p.mpesaReceiptNumber}
+                          </p>
+                        )}
+                      </div>
+                      <span className="text-[10px] text-gray-400">
+                        {p.createdAt ? new Date(p.createdAt).toLocaleDateString() : ""}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            {/* PENDING / HIDDEN TAB */}
             {activeTab === "pending" && (
               <div>
                 {pendingItems.length === 0 ? (
                   <div className="py-12 text-center space-y-2">
                     <p className="text-2xl">🎉</p>
                     <p className="text-xs font-semibold text-gray-500 dark:text-gray-400">
-                      No pending items for review. All caught up!
+                      No hidden or pending items.
                     </p>
                   </div>
                 ) : (
@@ -355,13 +603,12 @@ export default function AdminModal({ isOpen, onClose }) {
                           </div>
                         </div>
 
-                        {/* Admin Action Buttons */}
                         <div className="grid grid-cols-3 gap-2 pt-1 border-t border-gray-100 dark:border-gray-700">
                           <button
                             onClick={() => handleDecision(item.id, true)}
                             className="rounded-xl bg-[#00a651] hover:bg-emerald-600 text-white py-2 text-[11px] font-black uppercase tracking-wider transition shadow-sm"
                           >
-                            ✓ Approve
+                            ✓ Publish
                           </button>
                           <button
                             onClick={() => setEditingItem(item)}
@@ -508,7 +755,10 @@ export default function AdminModal({ isOpen, onClose }) {
             {/* POST AD / BANNERS TAB */}
             {activeTab === "banner" && (
               <div className="space-y-6">
-                <form onSubmit={handlePublishBanner} className="space-y-3 bg-white dark:bg-gray-800 p-4 rounded-2xl border border-gray-200 dark:border-gray-700">
+                <form
+                  onSubmit={handlePublishBanner}
+                  className="space-y-3 bg-white dark:bg-gray-800 p-4 rounded-2xl border border-gray-200 dark:border-gray-700"
+                >
                   <p className="text-xs font-black uppercase tracking-wider text-gray-900 dark:text-white">
                     Post Campus Ad / Business Spotlight Banner
                   </p>
@@ -518,7 +768,9 @@ export default function AdminModal({ isOpen, onClose }) {
                       type="text"
                       placeholder="Business / Banner Title *"
                       value={bannerForm.title}
-                      onChange={(e) => setBannerForm({ ...bannerForm, title: e.target.value })}
+                      onChange={(e) =>
+                        setBannerForm({ ...bannerForm, title: e.target.value })
+                      }
                       required
                       className="w-full rounded-2xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-3 text-xs font-medium outline-none focus:border-[#00a651]"
                     />
@@ -528,7 +780,9 @@ export default function AdminModal({ isOpen, onClose }) {
                     <textarea
                       placeholder="Promo Details & Offer description *"
                       value={bannerForm.details}
-                      onChange={(e) => setBannerForm({ ...bannerForm, details: e.target.value })}
+                      onChange={(e) =>
+                        setBannerForm({ ...bannerForm, details: e.target.value })
+                      }
                       required
                       rows="3"
                       className="w-full rounded-2xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-3 text-xs font-medium outline-none focus:border-[#00a651]"
@@ -540,12 +794,13 @@ export default function AdminModal({ isOpen, onClose }) {
                       type="text"
                       placeholder="Contact WhatsApp / Phone Number"
                       value={bannerForm.phone}
-                      onChange={(e) => setBannerForm({ ...bannerForm, phone: e.target.value })}
+                      onChange={(e) =>
+                        setBannerForm({ ...bannerForm, phone: e.target.value })
+                      }
                       className="w-full rounded-2xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-3 text-xs font-medium outline-none focus:border-[#00a651]"
                     />
                   </div>
 
-                  {/* Direct Image File Upload from Computer */}
                   <div>
                     <label className="block text-[11px] font-bold text-gray-700 dark:text-gray-300 mb-1">
                       Upload Banner Graphic / Poster from Computer:
@@ -597,11 +852,12 @@ export default function AdminModal({ isOpen, onClose }) {
                     disabled={bannerSubmitting}
                     className="w-full rounded-2xl bg-[#00a651] hover:bg-emerald-600 text-white py-3.5 text-xs font-black uppercase tracking-wider shadow-md transition disabled:opacity-50"
                   >
-                    {bannerSubmitting ? "Publishing Ad Banner..." : "Publish Ad Banner"}
+                    {bannerSubmitting
+                      ? "Publishing Ad Banner..."
+                      : "Publish Ad Banner"}
                   </button>
                 </form>
 
-                {/* Existing Banners Management List */}
                 {activeBanners.length > 0 && (
                   <div className="space-y-3 pt-2">
                     <h4 className="text-xs font-black uppercase text-gray-700 dark:text-gray-300">

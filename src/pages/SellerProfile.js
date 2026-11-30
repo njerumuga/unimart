@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
-import { db } from "../firebase";
-import { collection, query, where, onSnapshot } from "firebase/firestore";
+import { supabase } from "../supabase";
 import { useAuth } from "../contexts/AuthContext";
 import SellerRatingModal from "../components/SellerRatingModal";
 
@@ -22,94 +21,59 @@ export default function SellerProfile() {
   useEffect(() => {
     if (!sellerId) return;
 
-    // 1. Fetch Seller's Items
-    const itemsQuery = query(
-      collection(db, "items"),
-      where("sellerId", "==", sellerId)
-    );
+    const fetchSellerData = async () => {
+      // 1. Fetch Seller's Items (match sellerId OR userId)
+      const { data: items, error: itemsError } = await supabase
+        .from("items")
+        .select("*")
+        .or(`sellerId.eq.${sellerId},userId.eq.${sellerId}`)
+        .order("createdAt", { ascending: false });
 
-    const unsubscribeItems = onSnapshot(
-      itemsQuery,
-      (snapshot) => {
-        let items = snapshot.docs.map((doc) => ({
-          id: doc.id,
-          ...doc.data(),
-        }));
-
-        if (items.length === 0) {
-          const fallbackQuery = query(
-            collection(db, "items"),
-            where("userId", "==", sellerId)
+      if (itemsError) {
+        console.error("Error fetching seller items:", itemsError);
+      } else if (items) {
+        setSellerItems(items);
+        if (items.length > 0) {
+          setSellerName(
+            items[0].sellerName || items[0].userName || "Campus Comrade"
           );
-
-          onSnapshot(
-            fallbackQuery,
-            (fallbackSnap) => {
-              const fallbackItems = fallbackSnap.docs.map((doc) => ({
-                id: doc.id,
-                ...doc.data(),
-              }));
-              setSellerItems(fallbackItems);
-              if (fallbackItems.length > 0) {
-                setSellerName(
-                  fallbackItems[0].sellerName ||
-                    fallbackItems[0].userName ||
-                    "Campus Comrade"
-                );
-                setSellerPhone(
-                  fallbackItems[0].sellerPhone ||
-                    fallbackItems[0].whatsapp ||
-                    fallbackItems[0].phone ||
-                    ""
-                );
-              }
-              setLoading(false);
-            },
-            (err) => {
-              console.error("Error fetching fallback items:", err);
-              setLoading(false);
-            }
+          setSellerPhone(
+            items[0].sellerPhone || items[0].whatsapp || items[0].phone || ""
           );
-        } else {
-          setSellerItems(items);
-          if (items[0]?.sellerName || items[0]?.userName) {
-            setSellerName(items[0].sellerName || items[0].userName);
-          }
-          if (items[0]?.sellerPhone || items[0]?.whatsapp || items[0]?.phone) {
-            setSellerPhone(items[0].sellerPhone || items[0].whatsapp || items[0].phone);
-          }
-          setLoading(false);
         }
-      },
-      (error) => {
-        console.error("Error fetching seller items:", error);
-        setLoading(false);
       }
-    );
+      setLoading(false);
 
-    // 2. Fetch Seller's Reviews
-    const reviewsQuery = query(
-      collection(db, "reviews"),
-      where("sellerId", "==", sellerId)
-    );
+      // 2. Fetch Seller's Reviews
+      const { data: revs, error: revsError } = await supabase
+        .from("reviews")
+        .select("*")
+        .eq("sellerId", sellerId)
+        .order("createdAt", { ascending: false });
 
-    const unsubscribeReviews = onSnapshot(
-      reviewsQuery,
-      (snapshot) => {
-        const revs = snapshot.docs.map((doc) => ({
-          id: doc.id,
-          ...doc.data(),
-        }));
+      if (!revsError && revs) {
         setReviews(revs);
-      },
-      (error) => {
-        console.error("Error fetching reviews:", error);
       }
-    );
+    };
+
+    fetchSellerData();
+
+    const channel = supabase
+      .channel(`seller-profile-${sellerId}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "items" },
+        fetchSellerData
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "reviews" },
+        fetchSellerData
+      )
+      .subscribe();
 
     return () => {
-      unsubscribeItems();
-      unsubscribeReviews();
+      supabase.removeChannel(channel);
     };
   }, [sellerId]);
 
@@ -156,8 +120,18 @@ export default function SellerProfile() {
             className="p-1 rounded-full hover:bg-white/10 transition"
             title="Go Back"
           >
-            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+            <svg
+              className="w-6 h-6"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="2.5"
+                d="M10 19l-7-7m0 0l7-7m-7 7h18"
+              />
             </svg>
           </button>
           <h1 className="text-lg sm:text-xl font-black tracking-tight truncate">
@@ -172,8 +146,18 @@ export default function SellerProfile() {
             className="p-1.5 rounded-full hover:bg-white/10 text-white transition"
             title="Share Storefront"
           >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
+            <svg
+              className="w-5 h-5"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="2"
+                d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"
+              />
             </svg>
           </button>
         </div>
@@ -225,7 +209,9 @@ export default function SellerProfile() {
             <span className="pl-3 pr-2 text-gray-400 text-sm">🔍</span>
             <input
               type="text"
-              placeholder={`Search in ${sellerName ? sellerName + "'s" : "seller's"} shop...`}
+              placeholder={`Search in ${
+                sellerName ? sellerName + "'s" : "seller's"
+              } shop...`}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full bg-transparent text-xs sm:text-sm font-semibold text-gray-800 dark:text-gray-200 outline-none"
@@ -242,7 +228,9 @@ export default function SellerProfile() {
           {loading ? (
             <div className="py-12 text-center">
               <div className="w-8 h-8 border-4 border-[#00a651] border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
-              <p className="text-xs font-bold text-gray-400">Loading products...</p>
+              <p className="text-xs font-bold text-gray-400">
+                Loading products...
+              </p>
             </div>
           ) : filteredItems.length === 0 ? (
             <div className="py-12 text-center text-xs text-gray-500">
@@ -251,7 +239,8 @@ export default function SellerProfile() {
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
               {filteredItems.map((item) => {
-                const phone = item.sellerPhone || item.whatsapp || item.phone || sellerPhone;
+                const phone =
+                  item.sellerPhone || item.whatsapp || item.phone || sellerPhone;
                 const cleanPhone = getCleanPhone(phone);
                 const waUrl = cleanPhone
                   ? `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(
@@ -267,7 +256,9 @@ export default function SellerProfile() {
                     <Link to={`/item/${item.id}`} className="block space-y-2">
                       <div className="aspect-square rounded-2xl overflow-hidden bg-gray-100 dark:bg-gray-800">
                         <img
-                          src={item.imageUrl || "https://via.placeholder.com/300"}
+                          src={
+                            item.imageUrl || "https://via.placeholder.com/300"
+                          }
                           alt={item.title}
                           className="w-full h-full object-cover"
                         />
