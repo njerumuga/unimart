@@ -62,7 +62,7 @@ export default function Subscribe() {
     process.env.REACT_APP_API_URL || "https://api.sokohubonline.co.ke"
   ).replace(/\/$/, "");
 
-  // Live elapsed loading timer (ticks every second while loading)
+  // Live elapsed timer while STK Push is active
   useEffect(() => {
     if (!loading) {
       setElapsedSeconds(0);
@@ -96,17 +96,19 @@ export default function Subscribe() {
           `✅ Payment confirmed${receiptText}! Redirecting to Post Item...`
         );
         if (refreshProfile) await refreshProfile();
-        setTimeout(() => navigate("/post"), 1800);
+        setTimeout(() => navigate("/post"), 1500);
       } else if (updated.status === "failed") {
+        const desc = String(updated.resultDesc || "");
+        // Never treat Safaricom's "still under processing" as a failure
+        if (/still under processing/i.test(desc)) return;
+
         isHandled = true;
         setLoading(false);
         setCheckoutId(null);
         setStatusType("error");
 
-        const desc = String(updated.resultDesc || "");
         const isCancelled =
-          String(updated.resultCode) === "1032" ||
-          /cancel/i.test(desc);
+          String(updated.resultCode) === "1032" || /cancel/i.test(desc);
 
         setStatusMsg(
           isCancelled
@@ -153,7 +155,7 @@ export default function Subscribe() {
       setCheckoutId(null);
       setStatusType("error");
       setStatusMsg(
-        "❌ Payment timed out (90s) without confirmation. If you entered your PIN, refresh your profile; otherwise try again."
+        "❌ Payment timed out (90s) without confirmation. If you entered your PIN, refresh the page or click Post Item."
       );
     }, 90000);
 

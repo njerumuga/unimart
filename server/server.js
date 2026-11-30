@@ -68,7 +68,21 @@ async function activateUserSubscription(checkoutRequestId, receipt, resultDesc) 
     .eq("checkoutRequestId", checkoutRequestId)
     .single();
 
-  if (!payment || payment.status === "completed") return payment;
+  if (!payment) return null;
+
+  // If already completed, ensure receipt is saved if it arrived later via webhook
+  if (payment.status === "completed") {
+    if (receipt && !payment.mpesaReceiptNumber) {
+      await supabase
+        .from("payments")
+        .update({ mpesaReceiptNumber: String(receipt) })
+        .eq("checkoutRequestId", checkoutRequestId);
+    }
+    return {
+      ...payment,
+      mpesaReceiptNumber: String(receipt || payment.mpesaReceiptNumber || ""),
+    };
+  }
 
   const plan = PLANS[payment.plan] || PLANS.starter;
   const expiresAt = new Date();
@@ -83,14 +97,25 @@ async function activateUserSubscription(checkoutRequestId, receipt, resultDesc) 
     })
     .eq("checkoutRequestId", checkoutRequestId);
 
-  await supabase
+  const userUpdatePayload = {
+    plan: payment.plan,
+    maxListings: plan.maxListings,
+    planExpiresAt: expiresAt.toISOString(),
+  };
+
+  // Update user by primary id (and fallback to email match if needed)
+  const { data: updatedById } = await supabase
     .from("users")
-    .update({
-      plan: payment.plan,
-      maxListings: plan.maxListings,
-      planExpiresAt: expiresAt.toISOString(),
-    })
-    .eq("id", payment.userId);
+    .update(userUpdatePayload)
+    .eq("id", payment.userId)
+    .select("id");
+
+  if ((!updatedById || updatedById.length === 0) && payment.userEmail) {
+    await supabase
+      .from("users")
+      .update(userUpdatePayload)
+      .eq("email", payment.userEmail);
+  }
 
   return {
     ...payment,
@@ -247,8 +272,20 @@ app.get(["/api/payment/status/:checkoutRequestId", "/api/mpesa/status/:checkoutR
     );
 
     const { ResultCode, ResultDesc } = queryRes.data;
+    const codeStr = String(ResultCode ?? "");
 
-    if (String(ResultCode) === "0") {
+    // 4999 = "The transaction is still under processing" while user enters PIN
+    if (
+      codeStr === "4999" ||
+      /still under processing/i.test(String(ResultDesc || ""))
+    ) {
+      return res.json({
+        status: "pending",
+        resultDesc: "Waiting for customer M-Pesa PIN",
+      });
+    }
+
+    if (codeStr === "0") {
       const updated = await activateUserSubscription(checkoutRequestId, "", ResultDesc);
       return res.json({
         status: "completed",
@@ -257,7 +294,7 @@ app.get(["/api/payment/status/:checkoutRequestId", "/api/mpesa/status/:checkoutR
       });
     }
 
-    if (ResultCode !== undefined && String(ResultCode) !== "0") {
+    if (codeStr !== "") {
       await supabase
         .from("payments")
         .update({ status: "failed", resultDesc: ResultDesc })
