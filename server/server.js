@@ -11,12 +11,12 @@ app.use(cors());
 app.use(express.json());
 
 const supabase = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY
+  (process.env.SUPABASE_URL || "").trim(),
+  (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim()
 );
 
 const DARAJA_BASE =
-  process.env.DARAJA_ENV === "production"
+  (process.env.DARAJA_ENV || "").trim() === "production"
     ? "https://api.safaricom.co.ke"
     : "https://sandbox.safaricom.co.ke";
 
@@ -34,7 +34,10 @@ function formatKenyanPhone(phone) {
 }
 
 function getTimestamp() {
-  const now = new Date();
+  // Always generate timestamp in East Africa Time (EAT / UTC+3) for Safaricom
+  const now = new Date(
+    new Date().toLocaleString("en-US", { timeZone: "Africa/Nairobi" })
+  );
   const pad = (n) => String(n).padStart(2, "0");
   return (
     now.getFullYear() +
@@ -47,9 +50,9 @@ function getTimestamp() {
 }
 
 async function getDarajaToken() {
-  const auth = Buffer.from(
-    `${process.env.DARAJA_CONSUMER_KEY}:${process.env.DARAJA_CONSUMER_SECRET}`
-  ).toString("base64");
+  const key = (process.env.DARAJA_CONSUMER_KEY || "").trim();
+  const secret = (process.env.DARAJA_CONSUMER_SECRET || "").trim();
+  const auth = Buffer.from(`${key}:${secret}`).toString("base64");
 
   const res = await axios.get(
     `${DARAJA_BASE}/oauth/v1/generate?grant_type=client_credentials`,
@@ -58,8 +61,47 @@ async function getDarajaToken() {
   return res.data.access_token;
 }
 
+async function activateUserSubscription(checkoutRequestId, receipt, resultDesc) {
+  const { data: payment } = await supabase
+    .from("payments")
+    .select("*")
+    .eq("checkoutRequestId", checkoutRequestId)
+    .single();
+
+  if (!payment || payment.status === "completed") return payment;
+
+  const plan = PLANS[payment.plan] || PLANS.starter;
+  const expiresAt = new Date();
+  expiresAt.setDate(expiresAt.getDate() + plan.days);
+
+  await supabase
+    .from("payments")
+    .update({
+      status: "completed",
+      mpesaReceiptNumber: String(receipt || ""),
+      resultDesc: resultDesc || "The service request is processed successfully.",
+    })
+    .eq("checkoutRequestId", checkoutRequestId);
+
+  await supabase
+    .from("users")
+    .update({
+      plan: payment.plan,
+      maxListings: plan.maxListings,
+      planExpiresAt: expiresAt.toISOString(),
+    })
+    .eq("id", payment.userId);
+
+  return { ...payment, status: "completed" };
+}
+
+// Health check
+app.get("/", (_req, res) => {
+  res.json({ status: "ok", env: process.env.DARAJA_ENV || "sandbox" });
+});
+
 // 1. Initiate M-Pesa STK Push
-app.post("/api/mpesa/stkpush", async (req, res) => {
+app.post(["/api/mpesa/stkpush", "/api/payment/initiate"], async (req, res) => {
   try {
     const { userId, userEmail, phone, planKey } = req.body;
     const plan = PLANS[planKey];
@@ -75,22 +117,23 @@ app.post("/api/mpesa/stkpush", async (req, res) => {
 
     const token = await getDarajaToken();
     const timestamp = getTimestamp();
-    const shortcode = process.env.DARAJA_SHORTCODE;
-    const tillNumber = process.env.DARAJA_TILL_NUMBER || shortcode;
-    const password = Buffer.from(
-      `${shortcode}${process.env.DARAJA_PASSKEY}${timestamp}`
-    ).toString("base64");
+    const shortcode = (process.env.DARAJA_SHORTCODE || "").trim();
+    const tillNumber = (process.env.DARAJA_TILL_NUMBER || shortcode).trim();
+    const passkey = (process.env.DARAJA_PASSKEY || "").trim();
+    const callbackUrl = (process.env.DARAJA_CALLBACK_URL || "").trim();
+
+    const password = Buffer.from(`${shortcode}${passkey}${timestamp}`).toString("base64");
 
     const stkPayload = {
       BusinessShortCode: shortcode,
       Password: password,
       Timestamp: timestamp,
-      TransactionType: process.env.DARAJA_TRANSACTION_TYPE || "CustomerBuyGoodsOnline",
+      TransactionType: (process.env.DARAJA_TRANSACTION_TYPE || "CustomerBuyGoodsOnline").trim(),
       Amount: plan.amount,
       PartyA: formattedPhone,
       PartyB: tillNumber,
       PhoneNumber: formattedPhone,
-      CallBackURL: process.env.DARAJA_CALLBACK_URL,
+      CallBackURL: callbackUrl,
       AccountReference: "SokoHub",
       TransactionDesc: plan.name,
     };
@@ -123,30 +166,21 @@ app.post("/api/mpesa/stkpush", async (req, res) => {
       message: "STK Push sent! Enter your M-Pesa PIN on your phone.",
     });
   } catch (err) {
-    console.error("STK Push Error:", err.response?.data || err.message);
+    console.error("STK Push Error:", JSON.stringify(err.response?.data || err.message));
     return res.status(500).json({
       error: err.response?.data?.errorMessage || "Failed to initiate M-Pesa payment.",
     });
   }
 });
 
-// 2. Safaricom Daraja Callback Webhook (Auto-activates seller plan)
-app.post("/api/mpesa/callback", async (req, res) => {
+// 2. Safaricom Daraja Callback Webhook (Neutral + Legacy Routes)
+app.post(["/api/payment/webhook", "/api/mpesa/callback"], async (req, res) => {
   try {
+    console.log("Incoming Daraja Webhook:", JSON.stringify(req.body));
     const callback = req.body?.Body?.stkCallback;
     if (!callback) return res.status(200).json({ ResultCode: 0, ResultDesc: "Accepted" });
 
     const { CheckoutRequestID, ResultCode, ResultDesc, CallbackMetadata } = callback;
-
-    const { data: payment } = await supabase
-      .from("payments")
-      .select("*")
-      .eq("checkoutRequestId", CheckoutRequestID)
-      .single();
-
-    if (!payment) {
-      return res.status(200).json({ ResultCode: 0, ResultDesc: "Payment record not found" });
-    }
 
     if (ResultCode !== 0) {
       await supabase
@@ -158,35 +192,71 @@ app.post("/api/mpesa/callback", async (req, res) => {
 
     const items = CallbackMetadata?.Item || [];
     const receipt = items.find((i) => i.Name === "MpesaReceiptNumber")?.Value || "";
-    const plan = PLANS[payment.plan] || PLANS.starter;
 
-    const expiresAt = new Date();
-    expiresAt.setDate(expiresAt.getDate() + plan.days);
-
-    // Mark payment completed
-    await supabase
-      .from("payments")
-      .update({
-        status: "completed",
-        mpesaReceiptNumber: String(receipt),
-        resultDesc: ResultDesc,
-      })
-      .eq("checkoutRequestId", CheckoutRequestID);
-
-    // Upgrade user's subscription in Supabase (matched by id)
-    await supabase
-      .from("users")
-      .update({
-        plan: payment.plan,
-        maxListings: plan.maxListings,
-        planExpiresAt: expiresAt.toISOString(),
-      })
-      .eq("id", payment.userId);
+    await activateUserSubscription(CheckoutRequestID, receipt, ResultDesc);
 
     return res.status(200).json({ ResultCode: 0, ResultDesc: "Success" });
   } catch (err) {
     console.error("Daraja Callback Error:", err);
     return res.status(200).json({ ResultCode: 0, ResultDesc: "Handled" });
+  }
+});
+
+// 3. Active STK Push Status Query (Fallback if callback is delayed)
+app.get(["/api/payment/status/:checkoutRequestId", "/api/mpesa/status/:checkoutRequestId"], async (req, res) => {
+  try {
+    const { checkoutRequestId } = req.params;
+
+    const { data: existing } = await supabase
+      .from("payments")
+      .select("*")
+      .eq("checkoutRequestId", checkoutRequestId)
+      .single();
+
+    if (!existing) {
+      return res.status(404).json({ error: "Transaction not found" });
+    }
+
+    if (existing.status === "completed" || existing.status === "failed") {
+      return res.json({ status: existing.status, resultDesc: existing.resultDesc });
+    }
+
+    const token = await getDarajaToken();
+    const timestamp = getTimestamp();
+    const shortcode = (process.env.DARAJA_SHORTCODE || "").trim();
+    const passkey = (process.env.DARAJA_PASSKEY || "").trim();
+    const password = Buffer.from(`${shortcode}${passkey}${timestamp}`).toString("base64");
+
+    const queryRes = await axios.post(
+      `${DARAJA_BASE}/mpesa/stkpushquery/v1/query`,
+      {
+        BusinessShortCode: shortcode,
+        Password: password,
+        Timestamp: timestamp,
+        CheckoutRequestID: checkoutRequestId,
+      },
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+
+    const { ResultCode, ResultDesc } = queryRes.data;
+
+    if (String(ResultCode) === "0") {
+      await activateUserSubscription(checkoutRequestId, "", ResultDesc);
+      return res.json({ status: "completed", resultDesc: ResultDesc });
+    }
+
+    if (ResultCode !== undefined && String(ResultCode) !== "0") {
+      await supabase
+        .from("payments")
+        .update({ status: "failed", resultDesc: ResultDesc })
+        .eq("checkoutRequestId", checkoutRequestId);
+      return res.json({ status: "failed", resultDesc: ResultDesc });
+    }
+
+    return res.json({ status: "pending", resultDesc: "Waiting for PIN" });
+  } catch (err) {
+    // Daraja returns 500.001.1001 while user hasn't entered PIN yet
+    return res.json({ status: "pending", resultDesc: "Waiting for customer input" });
   }
 });
 
