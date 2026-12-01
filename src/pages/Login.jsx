@@ -8,6 +8,7 @@ export default function Login() {
   const [form, setForm] = useState({ email: "", password: "" });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [sendingReset, setSendingReset] = useState(false);
   const [resetMessage, setResetMessage] = useState("");
   const nav = useNavigate();
 
@@ -18,12 +19,14 @@ export default function Login() {
     setLoading(true);
 
     try {
-      await login(form.email, form.password);
+      await login(form.email.trim(), form.password);
       nav("/");
     } catch (err) {
       console.error("Supabase Login Error:", err);
       if (err.message?.toLowerCase().includes("invalid login credentials")) {
-        setError("Invalid email or password.");
+        setError(
+          "Invalid email or password. If you signed up with Google, click 'Continue with Google' below or use 'Forgot password?' to create a password."
+        );
       } else {
         setError(err.message || "Failed to log in. Please try again.");
       }
@@ -39,7 +42,6 @@ export default function Login() {
 
     try {
       await googleSignIn();
-      // Browser redirects to Google automatically
     } catch (err) {
       console.error("Supabase Google Auth Error:", err);
       setError(err.message || "Google Sign-in failed. Try again.");
@@ -51,26 +53,37 @@ export default function Login() {
     setError("");
     setResetMessage("");
 
-    if (!form.email) {
-      setError("Enter your email first to reset password.");
+    if (!form.email.trim()) {
+      setError("Enter your email address above first, then click Forgot password.");
       return;
     }
 
+    if (sendingReset) return;
+    setSendingReset(true);
+
     try {
       const { error: resetErr } = await supabase.auth.resetPasswordForEmail(
-        form.email,
+        form.email.trim(),
         {
-          redirectTo: window.location.origin + "/login",
+          redirectTo: `${window.location.origin}/reset-password`,
         }
       );
 
       if (resetErr) throw resetErr;
       setResetMessage(
-        "Password reset email sent! Check your inbox and spam folder."
+        "Password reset link sent! Open your email and click the link to set your new password."
       );
     } catch (err) {
       console.error("Reset Email Error:", err);
-      setError(err.message || "Failed to send reset email.");
+      if (err.message?.toLowerCase().includes("rate limit")) {
+        setError(
+          "Too many reset emails sent recently. Please wait ~1 hour or sign in with Google below."
+        );
+      } else {
+        setError(err.message || "Failed to send reset email.");
+      }
+    } finally {
+      setSendingReset(false);
     }
   };
 
@@ -92,14 +105,14 @@ export default function Login() {
         </div>
 
         {error && (
-          <div className="mb-5 rounded-2xl bg-red-50 p-4 text-xs font-bold text-red-600 border border-red-100 flex items-center gap-2">
+          <div className="mb-5 rounded-2xl bg-red-50 p-4 text-xs font-bold text-red-600 border border-red-100 flex items-start gap-2">
             <span>⚠️</span>
             <span>{error}</span>
           </div>
         )}
 
         {resetMessage && (
-          <div className="mb-5 rounded-2xl bg-green-50 p-4 text-xs font-bold text-[#00a651] border border-green-100 flex items-center gap-2">
+          <div className="mb-5 rounded-2xl bg-green-50 p-4 text-xs font-bold text-[#00a651] border border-green-100 flex items-start gap-2">
             <span>✓</span>
             <span>{resetMessage}</span>
           </div>
@@ -127,10 +140,11 @@ export default function Login() {
               </label>
               <button
                 type="button"
+                disabled={sendingReset}
                 onClick={handleForgotPassword}
-                className="text-xs font-bold text-[#00a651] hover:underline"
+                className="text-xs font-bold text-[#00a651] hover:underline disabled:opacity-50"
               >
-                Forgot password?
+                {sendingReset ? "Sending..." : "Forgot password?"}
               </button>
             </div>
             <input

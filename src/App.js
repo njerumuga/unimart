@@ -8,6 +8,7 @@ import PostItem from "./pages/PostItem";
 import ItemDetails from "./pages/ItemDetails";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
+import ResetPassword from "./pages/ResetPassword";
 import Profile from "./pages/Profile";
 import AdminPage from "./pages/AdminPage";
 import SellerProfile from "./pages/SellerProfile";
@@ -28,6 +29,7 @@ function App() {
                         <Route path="/item/:id" element={<ItemDetails />} />
                         <Route path="/login" element={<Login />} />
                         <Route path="/signup" element={<Signup />} />
+                        <Route path="/reset-password" element={<ResetPassword />} />
                         <Route path="/profile" element={<Profile />} />
                         <Route path="/subscribe" element={<Subscribe />} />
 
