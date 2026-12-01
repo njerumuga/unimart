@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import "./App.css";
 import Navbar from "./components/Navbar";
 import Footer from "./components/Footer";
@@ -14,16 +14,32 @@ import AdminPage from "./pages/AdminPage";
 import SellerProfile from "./pages/SellerProfile";
 import Subscribe from "./pages/Subscribe";
 import Advertise from "./pages/Advertise";
-import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route, useNavigate } from "react-router-dom";
+import { supabase } from "./supabase";
+
+function AuthRedirectHandler() {
+    const nav = useNavigate();
+
+    useEffect(() => {
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+            if (event === "PASSWORD_RECOVERY") {
+                nav("/reset-password");
+            }
+        });
+        return () => subscription.unsubscribe();
+    }, [nav]);
+
+    return null;
+}
 
 function App() {
     return (
         <Router>
+            <AuthRedirectHandler />
             <div className="app-container min-h-screen flex flex-col bg-[#f9fffb] dark:bg-[#111827]">
                 <Navbar />
                 <main className="content flex-1">
                     <Routes>
-                        {/* Public routes */}
                         <Route path="/" element={<Home />} />
                         <Route path="/post" element={<PostItem />} />
                         <Route path="/item/:id" element={<ItemDetails />} />
@@ -32,11 +48,7 @@ function App() {
                         <Route path="/reset-password" element={<ResetPassword />} />
                         <Route path="/profile" element={<Profile />} />
                         <Route path="/subscribe" element={<Subscribe />} />
-
-                        {/* Seller Profile route */}
                         <Route path="/seller/:sellerId" element={<SellerProfile />} />
-
-                        {/* Admin-only route */}
                         <Route path="/admin" element={<AdminPage />} />
                         <Route path="/advertise" element={<Advertise />} />
                     </Routes>
