@@ -58,7 +58,7 @@ export default function ItemCard({ item, isSellerView = false }) {
 
         {/* Price Tag Pill */}
         <div className="absolute top-4 right-4">
-          <div className="bg-[#00a651] text-[#ffb800] px-3.5 py-1.5 rounded-2xl shadow-lg">
+          <div className="bg-[#007a3d] text-[#ffb800] px-3.5 py-1.5 rounded-2xl shadow-lg">
             <p className="font-black text-xs sm:text-sm">
               KSh {Number(item?.price || 0).toLocaleString()}
             </p>
@@ -89,7 +89,7 @@ export default function ItemCard({ item, isSellerView = false }) {
       <div className="flex flex-col flex-1 p-6 pt-2 space-y-4">
         <div>
           <div className="flex items-center justify-between mb-1">
-            <p className="text-[10px] uppercase tracking-widest font-black text-[#00a651]">
+            <p className="text-[10px] uppercase tracking-widest font-black text-[#007a3d]">
               {item?.category || "Listing"}
             </p>
             {item?.condition && (
@@ -98,7 +98,7 @@ export default function ItemCard({ item, isSellerView = false }) {
               </span>
             )}
           </div>
-          <Link to={itemDetailUrl} className="block group-hover:text-[#00a651] transition-colors">
+          <Link to={itemDetailUrl} className="block group-hover:text-[#007a3d] transition-colors">
             <h3 className="text-lg font-bold text-gray-900 line-clamp-1">
               {item?.title || "Untitled Item"}
             </h3>
@@ -112,10 +112,10 @@ export default function ItemCard({ item, isSellerView = false }) {
               to={`/seller/${sellerId}`} 
               className="flex items-center gap-2 group/seller hover:opacity-80 transition-opacity"
             >
-              <div className="h-6 w-6 rounded-full bg-green-100 flex items-center justify-center text-[9px] font-black text-[#00a651] group-hover/seller:bg-[#00a651] group-hover/seller:text-white transition-colors">
+              <div className="h-6 w-6 rounded-full bg-green-100 flex items-center justify-center text-[9px] font-black text-[#007a3d] group-hover/seller:bg-[#007a3d] group-hover/seller:text-white transition-colors">
                 {firstName.charAt(0).toUpperCase()}
               </div>
-              <span className="text-xs font-bold text-gray-600 group-hover/seller:text-[#00a651] group-hover/seller:underline transition-colors truncate max-w-[100px]">
+              <span className="text-xs font-bold text-gray-600 group-hover/seller:text-[#007a3d] group-hover/seller:underline transition-colors truncate max-w-[100px]">
                 {firstName}
               </span>
             </Link>
@@ -136,20 +136,21 @@ export default function ItemCard({ item, isSellerView = false }) {
           {isSellerView ? (
             <button 
               onClick={handleWhatsAppClick}
-              className="w-full bg-[#00a651] text-white py-3.5 rounded-2xl text-xs font-black uppercase tracking-widest transition-all hover:bg-emerald-600 shadow-md active:scale-95 flex items-center justify-center gap-1.5"
+              className="w-full min-h-11 bg-[#007a3d] text-white py-3.5 rounded-2xl text-xs font-black uppercase tracking-widest transition-all hover:bg-[#006331] shadow-md active:scale-95 flex items-center justify-center gap-1.5"
             >
               <span>💬</span> Chat on WhatsApp
             </button>
           ) : (
             <div className="grid grid-cols-2 gap-2">
-              <Link to={itemDetailUrl} className="w-full">
-                <button className="w-full bg-[#f9fffb] hover:bg-green-50 text-[#00a651] border border-green-200 py-3 rounded-2xl text-[11px] font-black uppercase tracking-wider transition shadow-sm active:scale-95">
-                  View
-                </button>
+              <Link
+                to={itemDetailUrl}
+                className="w-full min-h-11 bg-[#f9fffb] hover:bg-green-50 text-[#007a3d] border border-green-200 py-3 rounded-2xl text-[11px] font-black uppercase tracking-wider transition shadow-sm active:scale-95 text-center inline-flex items-center justify-center"
+              >
+                View
               </Link>
               <button 
                 onClick={handleWhatsAppClick}
-                className="w-full bg-[#00a651] text-white py-3 rounded-2xl text-[11px] font-black uppercase tracking-wider transition-all hover:bg-emerald-600 shadow-sm active:scale-95"
+                className="w-full min-h-11 bg-[#007a3d] text-white py-3 rounded-2xl text-[11px] font-black uppercase tracking-wider transition-all hover:bg-[#006331] shadow-sm active:scale-95"
               >
                 WhatsApp
               </button>

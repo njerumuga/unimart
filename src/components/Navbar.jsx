@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from "react";
+import React, { lazy, Suspense, useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
-import AdvertiseModal from "./AdvertiseModal";
+
+const AdvertiseModal = lazy(() => import("./AdvertiseModal"));
 
 export default function Navbar() {
   const { user, logout } = useAuth();
@@ -40,7 +41,7 @@ export default function Navbar() {
 
   return (
     <>
-      <nav className="sticky top-0 z-40 bg-[#00a651] text-white shadow-md">
+      <nav className="sticky top-0 z-40 bg-[#007a3d] text-white shadow-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 md:px-6">
           {/* Logo Section */}
           <Link to="/" className="flex items-center gap-2.5 transition hover:opacity-95">
@@ -64,7 +65,7 @@ export default function Navbar() {
             {/* Advertise Button (Yellow pill with megaphone icon) */}
             <button
               onClick={() => setIsAdModalOpen(true)}
-              className="flex items-center gap-1.5 rounded-full bg-[#ffb800] hover:bg-yellow-400 text-black px-3.5 py-1.5 text-[10px] md:text-xs font-black uppercase tracking-wider transition-all shadow-sm active:scale-95"
+              className="flex min-h-11 items-center gap-1.5 rounded-full bg-[#ffb800] hover:bg-yellow-400 text-black px-3.5 py-1.5 text-[10px] md:text-xs font-black uppercase tracking-wider transition-all shadow-sm active:scale-95"
             >
               <span>📢</span>
               <span>ADVERTISE</span>
@@ -75,7 +76,7 @@ export default function Navbar() {
               onClick={toggleDarkMode}
               title={isDarkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
               aria-label={isDarkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
-              className="p-1.5 rounded-full hover:bg-white/10 text-white transition active:scale-90 flex items-center justify-center"
+              className="min-h-11 min-w-11 p-1.5 rounded-full hover:bg-white/10 text-white transition active:scale-90 flex items-center justify-center"
             >
               {isDarkMode ? (
                 <svg className="w-5 h-5 text-[#ffb800] fill-current" viewBox="0 0 20 20">
@@ -126,10 +127,12 @@ export default function Navbar() {
       </nav>
 
       {/* Advertise Modal */}
-      <AdvertiseModal
-        isOpen={isAdModalOpen}
-        onClose={() => setIsAdModalOpen(false)}
-      />
+      <Suspense fallback={null}>
+        <AdvertiseModal
+          isOpen={isAdModalOpen}
+          onClose={() => setIsAdModalOpen(false)}
+        />
+      </Suspense>
     </>
   );
 }

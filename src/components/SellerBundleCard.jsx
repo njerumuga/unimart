@@ -50,7 +50,7 @@ export default function SellerBundleCard({ bundle }) {
           to={sellerUrl}
           className="flex items-center gap-3 min-w-0 hover:opacity-90 transition"
         >
-          <div className="h-11 w-11 rounded-full bg-[#00a651] text-white flex items-center justify-center text-sm font-black shadow-sm">
+          <div className="h-11 w-11 rounded-full bg-[#007a3d] text-white flex items-center justify-center text-sm font-black shadow-sm">
             {firstName.charAt(0).toUpperCase()}
           </div>
           <div className="min-w-0">
@@ -58,7 +58,7 @@ export default function SellerBundleCard({ bundle }) {
               {sellerName}
             </h3>
             <div className="flex items-center gap-2 text-[11px] font-bold text-gray-500 dark:text-gray-400">
-              <span className="text-[#00a651]">✓ Verified</span>
+              <span className="text-[#007a3d]">✓ Verified</span>
               <span>•</span>
               <span>{items.length} {items.length === 1 ? "Listing" : "Listings"}</span>
             </div>
@@ -70,7 +70,7 @@ export default function SellerBundleCard({ bundle }) {
           <p className="text-[9px] uppercase font-bold text-gray-400 tracking-wider">
             STORE RANGE
           </p>
-          <p className="text-xs font-black text-[#00a651]">
+          <p className="text-xs font-black text-[#007a3d]">
             {priceDisplay}
           </p>
         </div>
@@ -103,7 +103,7 @@ export default function SellerBundleCard({ bundle }) {
 
           {/* Price Pill */}
           <div className="absolute top-3 right-3">
-            <div className="bg-[#00a651] text-white px-3 py-1 rounded-xl shadow-md">
+            <div className="bg-[#007a3d] text-white px-3 py-1 rounded-xl shadow-md">
               <span className="font-black text-xs text-white">
                 KSh {Number(primaryItem.price || 0).toLocaleString()}
               </span>
@@ -129,6 +129,8 @@ export default function SellerBundleCard({ bundle }) {
                     src={subItem.imageUrl || "https://via.placeholder.com/150"}
                     alt={subItem.title}
                     className="w-full h-full object-cover group-hover:scale-105 transition"
+                    loading="lazy"
+                    decoding="async"
                   />
                   <div className="absolute inset-x-0 bottom-0 bg-black/75 py-0.5 text-center">
                     <span className="text-[8px] font-black text-[#ffb800] truncate block px-0.5">
@@ -145,14 +147,14 @@ export default function SellerBundleCard({ bundle }) {
         <div className="pt-2 grid grid-cols-2 gap-2">
           <Link
             to={sellerUrl}
-            className="w-full text-center bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-800 dark:text-gray-200 border border-gray-300 dark:border-gray-600 py-2.5 rounded-2xl text-[11px] font-black uppercase tracking-wider transition shadow-sm active:scale-95 flex items-center justify-center"
+            className="w-full min-h-11 text-center bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-800 dark:text-gray-200 border border-gray-300 dark:border-gray-600 py-2.5 rounded-2xl text-[11px] font-black uppercase tracking-wider transition shadow-sm active:scale-95 flex items-center justify-center"
           >
             ALL ITEMS ({items.length})
           </Link>
 
           <button
             onClick={handleWhatsAppClick}
-            className="w-full bg-[#00a651] hover:bg-emerald-600 text-white py-2.5 rounded-2xl text-[11px] font-black uppercase tracking-wider transition shadow-sm active:scale-95 flex items-center justify-center"
+            className="w-full min-h-11 bg-[#007a3d] hover:bg-[#006331] text-white py-2.5 rounded-2xl text-[11px] font-black uppercase tracking-wider transition shadow-sm active:scale-95 flex items-center justify-center"
           >
             WHATSAPP
           </button>

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import ItemCard from "../components/ItemCard";
 import SellerBundleCard from "../components/SellerBundleCard";
@@ -6,8 +6,9 @@ import { supabase } from "../supabase";
 import { useAuth } from "../contexts/AuthContext";
 import { categories } from "../data/categories";
 import { locations } from "../data/locations";
-import AdDetailsModal from "../components/AdDetailsModal";
-import AdvertiseModal from "../components/AdvertiseModal";
+
+const AdDetailsModal = lazy(() => import("../components/AdDetailsModal"));
+const AdvertiseModal = lazy(() => import("../components/AdvertiseModal"));
 
 export default function Home() {
     const [items, setItems] = useState([]);
@@ -199,7 +200,7 @@ export default function Home() {
     return (
         <div className="min-h-screen bg-[#f9fffb] dark:bg-[#111827] pb-24">
             {/* Top Green Hero Banner */}
-            <header className="bg-[#00a651] pt-6 pb-10 px-4 sm:px-6 md:px-12 text-center text-white space-y-4">
+            <header className="bg-[#007a3d] pt-6 pb-10 px-4 sm:px-6 md:px-12 text-center text-white space-y-4">
                 <div className="max-w-3xl mx-auto space-y-3">
                     <h1 className="text-2xl sm:text-4xl md:text-5xl font-black tracking-tight uppercase">
                         THE MERU MARKETPLACE.
@@ -214,15 +215,18 @@ export default function Home() {
                             <span className="pl-3.5 pr-2 text-gray-400 text-base">🔍</span>
                             <input
                                 type="text"
+                                aria-label="Search listings"
                                 placeholder="Search phones, laptops, hostels, notes..."
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
-                                className="w-full py-2 px-1 text-xs sm:text-sm font-semibold text-gray-800 outline-none placeholder-gray-400"
+                                className="w-full min-h-11 py-2 px-1 text-xs sm:text-sm font-semibold text-gray-800 outline-none placeholder-gray-500"
                             />
                             {searchQuery && (
                                 <button
+                                    type="button"
+                                    aria-label="Clear search"
                                     onClick={() => setSearchQuery("")}
-                                    className="px-3 text-xs font-bold text-gray-400 hover:text-gray-700"
+                                    className="min-h-11 min-w-11 px-3 text-xs font-bold text-gray-500 hover:text-gray-700"
                                 >
                                     ✕
                                 </button>
@@ -234,9 +238,11 @@ export default function Home() {
                     <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
                         {quickChips.map((chip) => (
                             <button
+                                type="button"
+                                aria-pressed={selectedCategory === chip.category}
                                 key={chip.category}
                                 onClick={() => setSelectedCategory(chip.category)}
-                                className="rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-md px-3 py-1 text-[11px] font-bold text-white transition active:scale-95 border border-white/20"
+                                className="min-h-11 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-md px-3 py-2 text-[11px] font-bold text-white transition active:scale-95 border border-white/20"
                             >
                                 {chip.label}
                             </button>
@@ -248,17 +254,15 @@ export default function Home() {
             {/* Top Navigation & Filters */}
             <div className="max-w-6xl mx-auto px-4 sm:px-6 -mt-4 space-y-4">
                 {/* 📢 TOP CAMPUS AD / BUSINESS SPOTLIGHT PLACEHOLDER (CLICKABLE) */}
-                <div
-                    onClick={handleBannerClick}
-                    className="cursor-pointer group relative rounded-[28px] bg-gradient-to-r from-amber-500 via-[#00a651] to-emerald-700 p-0.5 shadow-lg hover:shadow-xl transition-all duration-300 transform active:scale-[0.99]"
-                >
+                <div className="group relative rounded-[28px] bg-gradient-to-r from-amber-500 via-[#007a3d] to-emerald-700 p-0.5 shadow-lg hover:shadow-xl transition-all duration-300">
                     <div className="rounded-[26px] bg-white dark:bg-gray-800 p-3.5 sm:p-4.5 flex flex-col sm:flex-row items-center justify-between gap-4">
                         <div className="flex items-center gap-3.5 min-w-0 w-full sm:w-auto">
                             {activeTopBanner?.imageUrl ? (
                                 <img
                                     src={activeTopBanner.imageUrl}
-                                    alt={activeTopBanner.title}
+                                    alt={activeTopBanner.title || "Campus spotlight"}
                                     className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl object-cover bg-gray-100 flex-shrink-0 border border-amber-300 shadow-sm"
+                                    decoding="async"
                                 />
                             ) : (
                                 <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-amber-400 to-[#00a651] flex items-center justify-center text-2xl text-white shadow-sm flex-shrink-0 animate-pulse">
@@ -271,13 +275,13 @@ export default function Home() {
                                     <span className="rounded-full bg-[#ffb800] text-black px-2 py-0.5 text-[9px] font-black uppercase tracking-wider">
                                         CAMPUS SPOTLIGHT
                                     </span>
-                                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold hidden sm:inline">
+                                    <span className="text-[10px] text-[#007a3d] dark:text-emerald-400 font-bold hidden sm:inline">
                                         ⚡ Featured Ad
                                     </span>
                                 </div>
-                                <h3 className="text-sm sm:text-base font-black text-gray-900 dark:text-white truncate group-hover:text-[#00a651] transition">
+                                <h2 className="text-sm sm:text-base font-black text-gray-900 dark:text-white truncate">
                                     {activeTopBanner?.title || "Boost Your Business or Hostel Here!"}
-                                </h3>
+                                </h2>
                                 <p className="text-xs text-gray-600 dark:text-gray-300 truncate">
                                     {activeTopBanner?.details || activeTopBanner?.description || "Reach 10,000+ campus students daily. Tap to view details or place your ad."}
                                 </p>
@@ -285,23 +289,29 @@ export default function Home() {
                         </div>
 
                         <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-                            <span className="inline-flex items-center gap-1.5 rounded-2xl bg-[#00a651] group-hover:bg-emerald-600 text-white px-4 py-2 text-xs font-black uppercase tracking-wider shadow-sm transition">
+                            <button
+                                type="button"
+                                onClick={handleBannerClick}
+                                className="inline-flex min-h-11 items-center gap-1.5 rounded-2xl bg-[#007a3d] hover:bg-[#006331] text-white px-4 py-2 text-xs font-black uppercase tracking-wider shadow-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007a3d]"
+                            >
                                 <span>👉</span>
                                 <span>{activeTopBanner ? "View Offer" : "Advertise Now"}</span>
-                            </span>
+                            </button>
                         </div>
                     </div>
                 </div>
 
                 {/* Horizontal Category Selector */}
-                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar bg-white dark:bg-[#1f2937] p-2 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800">
+                <div role="group" aria-label="Filter by category" className="flex items-center gap-2 overflow-x-auto no-scrollbar bg-white dark:bg-[#1f2937] p-2 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800">
                     {["All", ...categories].map((c) => (
                         <button
+                            type="button"
+                            aria-pressed={selectedCategory === c}
                             key={c}
                             onClick={() => setSelectedCategory(c)}
-                            className={`whitespace-nowrap rounded-xl px-4 py-2 text-xs font-black transition-all ${
+                            className={`min-h-11 whitespace-nowrap rounded-xl px-4 py-2 text-xs font-black transition-all ${
                                 selectedCategory === c
-                                    ? "bg-[#00a651] text-white shadow-sm"
+                                    ? "bg-[#007a3d] text-white shadow-sm"
                                     : "bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200"
                             }`}
                         >
@@ -320,22 +330,26 @@ export default function Home() {
 
                     <div className="flex items-center gap-2 flex-wrap">
                         {/* View Toggle */}
-                        <div className="flex items-center bg-gray-200 dark:bg-gray-800 p-1 rounded-xl">
+                        <div role="group" aria-label="Listing view" className="flex items-center bg-gray-200 dark:bg-gray-800 p-1 rounded-xl">
                             <button
+                                type="button"
+                                aria-pressed={viewMode === "bundled"}
                                 onClick={() => setViewMode("bundled")}
-                                className={`px-3 py-1.5 text-[11px] font-black uppercase rounded-lg transition ${
+                                className={`min-h-11 px-3 py-1.5 text-[11px] font-black uppercase rounded-lg transition ${
                                     viewMode === "bundled"
-                                        ? "bg-[#00a651] text-white shadow-sm"
+                                        ? "bg-[#007a3d] text-white shadow-sm"
                                         : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
                                 }`}
                             >
                                 👥 BY SELLER
                             </button>
                             <button
+                                type="button"
+                                aria-pressed={viewMode === "single"}
                                 onClick={() => setViewMode("single")}
-                                className={`px-3 py-1.5 text-[11px] font-black uppercase rounded-lg transition ${
+                                className={`min-h-11 px-3 py-1.5 text-[11px] font-black uppercase rounded-lg transition ${
                                     viewMode === "single"
-                                        ? "bg-[#00a651] text-white shadow-sm"
+                                        ? "bg-[#007a3d] text-white shadow-sm"
                                         : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
                                 }`}
                             >
@@ -346,9 +360,10 @@ export default function Home() {
                         {/* Location Select */}
                         <div className="relative">
                             <select
+                                aria-label="Filter listings by area"
                                 value={selectedLocation}
                                 onChange={(e) => setSelectedLocation(e.target.value)}
-                                className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-[#1f2937] px-3 py-1.5 text-xs font-black text-gray-700 dark:text-gray-300 outline-none shadow-sm"
+                                className="min-h-11 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-[#1f2937] px-3 py-1.5 text-xs font-black text-gray-700 dark:text-gray-300 outline-none shadow-sm"
                             >
                                 <option value="All">AREA: ALL</option>
                                 {locations.map((loc) => (
@@ -364,9 +379,10 @@ export default function Home() {
 
             {/* Main Content */}
             <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-6">
+                <h2 className="sr-only">Campus listings</h2>
                 {loading ? (
-                    <div className="py-20 text-center">
-                        <div className="w-10 h-10 border-4 border-[#00a651] border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
+                    <div className="py-20 text-center" role="status" aria-live="polite">
+                        <div aria-hidden="true" className="w-10 h-10 border-4 border-[#007a3d] border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
                         <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">Loading campus listings...</p>
                     </div>
                 ) : filteredItems.length === 0 ? (
@@ -385,13 +401,13 @@ export default function Home() {
                                     setSelectedLocation("All");
                                     setSearchQuery("");
                                 }}
-                                className="rounded-2xl bg-gray-100 hover:bg-gray-200 text-gray-700 px-5 py-2 text-xs font-black uppercase"
+                                className="min-h-11 rounded-2xl bg-gray-100 hover:bg-gray-200 text-gray-700 px-5 py-2 text-xs font-black uppercase"
                             >
                                 Reset
                             </button>
                             <Link
                                 to="/post"
-                                className="rounded-2xl bg-[#00a651] hover:bg-emerald-600 text-white px-5 py-2 text-xs font-black uppercase shadow-sm"
+                                className="min-h-11 rounded-2xl bg-[#007a3d] hover:bg-[#006331] text-white px-5 py-2 text-xs font-black uppercase shadow-sm"
                             >
                                 Post Item
                             </Link>
@@ -415,17 +431,18 @@ export default function Home() {
             </main>
 
             {/* Clickable Ad Details Modal */}
-            <AdDetailsModal
-                isOpen={Boolean(selectedBanner)}
-                onClose={() => setSelectedBanner(null)}
-                banner={selectedBanner}
-            />
+            <Suspense fallback={null}>
+                <AdDetailsModal
+                    isOpen={Boolean(selectedBanner)}
+                    onClose={() => setSelectedBanner(null)}
+                    banner={selectedBanner}
+                />
 
-            {/* Advertise Modal */}
-            <AdvertiseModal
-                isOpen={isAdvertiseModalOpen}
-                onClose={() => setIsAdvertiseModalOpen(false)}
-            />
+                <AdvertiseModal
+                    isOpen={isAdvertiseModalOpen}
+                    onClose={() => setIsAdvertiseModalOpen(false)}
+                />
+            </Suspense>
         </div>
     );
 }
