@@ -118,6 +118,7 @@ export function AuthProvider({ children }) {
       email: u.email,
       ...userData,
       displayName: nameToDisplay,
+      businessName: u.user_metadata?.business_name || userData?.businessName || "",
       isAdmin: userIsAdmin,
     };
 
@@ -132,7 +133,7 @@ export function AuthProvider({ children }) {
       email,
       password,
       options: {
-        data: { full_name: displayName },
+        data: { full_name: displayName, business_name: displayName },
       },
     });
 
@@ -203,6 +204,7 @@ export function AuthProvider({ children }) {
             email: u.email,
             ...userData,
             displayName: nameToDisplay,
+            businessName: u.user_metadata?.business_name || userData?.businessName || "",
             isAdmin: userIsAdmin,
           });
           setIsAdmin(userIsAdmin);

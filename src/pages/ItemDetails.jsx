@@ -4,6 +4,7 @@ import { supabase } from "../supabase";
 import TrustBadge from "../components/TrustBadge";
 import { useAuth } from "../contexts/AuthContext";
 import EditItemModal from "../components/EditItemModal";
+import SellerRatingModal from "../components/SellerRatingModal";
 
 export default function ItemDetails() {
     const { id } = useParams();
@@ -15,6 +16,7 @@ export default function ItemDetails() {
     const [copied, setCopied] = useState(false);
     const [activeMediaIndex, setActiveMediaIndex] = useState(0);
     const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+    const [isRatingModalOpen, setIsRatingModalOpen] = useState(false);
 
     useEffect(() => {
         async function fetchItem() {
@@ -469,12 +471,23 @@ export default function ItemDetails() {
                             </div>
 
                             {sellerId && (
-                                <Link
-                                    to={`/seller/${sellerId}`}
-                                    className="block w-full text-center bg-[#ffb800] hover:bg-[#00a651] text-black hover:text-white py-3 px-4 rounded-2xl text-xs font-black uppercase tracking-widest transition shadow-sm active:scale-98"
-                                >
-                                    View Full Seller Store & Reviews
-                                </Link>
+                                <div className="space-y-2">
+                                    <Link
+                                        to={`/seller/${sellerId}`}
+                                        className="block w-full text-center bg-[#ffb800] hover:bg-[#00a651] text-black hover:text-white py-3 px-4 rounded-2xl text-xs font-black uppercase tracking-widest transition shadow-sm active:scale-98"
+                                    >
+                                        Seller store & reviews
+                                    </Link>
+                                    {!isOwner && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setIsRatingModalOpen(true)}
+                                            className="w-full min-h-11 rounded-2xl border border-[#00a651] px-4 py-3 text-xs font-black text-[#007a3d] hover:bg-green-50 transition"
+                                        >
+                                            Bought it? Rate this seller
+                                        </button>
+                                    )}
+                                </div>
                             )}
                         </div>
                     </div>
@@ -488,6 +501,17 @@ export default function ItemDetails() {
                 item={item}
                 onUpdated={(updatedData) => setItem((prev) => ({ ...prev, ...updatedData }))}
             />
+            {sellerId && (
+                <SellerRatingModal
+                    key={item.id}
+                    isOpen={isRatingModalOpen}
+                    onClose={() => setIsRatingModalOpen(false)}
+                    sellerId={sellerId}
+                    sellerName={sellerName}
+                    sellerItems={[item]}
+                    initialItemId={item.id}
+                />
+            )}
         </div>
     );
 }

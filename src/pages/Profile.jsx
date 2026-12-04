@@ -6,12 +6,24 @@ import AdminModal from "../components/AdminModal";
 import EditItemModal from "../components/EditItemModal";
 
 export default function Profile() {
-  const { user, isAdmin, logout } = useAuth();
+  const { user, isAdmin, logout, refreshProfile } = useAuth();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
+  const [profileForm, setProfileForm] = useState({ displayName: "", businessName: "" });
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileMessage, setProfileMessage] = useState("");
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!user) return;
+    const name = user.displayName || user.email?.split("@")[0] || "";
+    setProfileForm({
+      displayName: name,
+      businessName: user.businessName || name,
+    });
+  }, [user]);
 
   useEffect(() => {
     if (!user) {
@@ -56,6 +68,45 @@ export default function Profile() {
       navigate("/");
     } catch (err) {
       console.error("Logout failed:", err);
+    }
+  };
+
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    const displayName = profileForm.displayName.trim();
+    const businessName = profileForm.businessName.trim();
+    if (!displayName || !businessName) {
+      setProfileMessage("Enter both your name and business name.");
+      return;
+    }
+
+    setSavingProfile(true);
+    setProfileMessage("");
+    try {
+      const { error: profileError } = await supabase
+        .from("users")
+        .update({ displayName })
+        .eq("id", user.uid);
+      if (profileError) throw profileError;
+
+      const { error: authError } = await supabase.auth.updateUser({
+        data: { full_name: displayName, business_name: businessName },
+      });
+      if (authError) throw authError;
+
+      const { error: itemsError } = await supabase
+        .from("items")
+        .update({ sellerName: businessName, userName: displayName })
+        .or(`userId.eq.${user.uid},sellerId.eq.${user.uid}`);
+      if (itemsError) throw itemsError;
+
+      await refreshProfile();
+      setProfileMessage("Your profile and shop name are saved.");
+    } catch (err) {
+      console.error("Failed to save profile:", err);
+      setProfileMessage(`Could not save your profile: ${err.message}`);
+    } finally {
+      setSavingProfile(false);
     }
   };
 
@@ -116,24 +167,63 @@ export default function Profile() {
       <div className="max-w-4xl mx-auto px-4 sm:px-6 md:px-12 -mt-2 space-y-6 pt-4">
         {/* User / Admin Card */}
         <div className="rounded-[24px] bg-[#eaf5ee] dark:bg-[#1a2e22] p-6 border border-green-200/60 dark:border-green-800 shadow-sm space-y-4">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <h2 className="text-lg sm:text-xl font-black text-[#00a651] dark:text-[#22c55e]">
-                {displayName}
-              </h2>
-              <p className="text-xs font-semibold text-gray-600 dark:text-gray-300 mt-0.5">
-                {user.email}
-              </p>
-              <p className="text-xs font-bold text-gray-700 dark:text-gray-300 mt-2">
-                Total Posted Items: {items.length}
-              </p>
+          <div className="flex flex-col gap-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-lg sm:text-xl font-black text-[#00a651] dark:text-[#22c55e]">
+                  {displayName}
+                </h2>
+                <p className="text-xs font-semibold text-gray-600 dark:text-gray-300 mt-0.5">
+                  {user.email}
+                </p>
+                <p className="text-xs font-bold text-gray-700 dark:text-gray-300 mt-2">
+                  Total Posted Items: {items.length}
+                </p>
+              </div>
+              {isAdmin && (
+                <span className="rounded-lg bg-[#ffb800] text-black px-3 py-1 text-[11px] font-black uppercase shadow-sm">
+                  ADMIN
+                </span>
+              )}
             </div>
 
-            {isAdmin && (
-              <span className="rounded-lg bg-[#ffb800] text-black px-3 py-1 text-[11px] font-black uppercase shadow-sm">
-                ADMIN
-              </span>
-            )}
+            <form onSubmit={handleSaveProfile} className="space-y-3 border-t border-green-200/70 dark:border-green-800 pt-4">
+              <label className="block text-xs font-bold text-gray-700 dark:text-gray-200">
+                Your name
+                <input
+                  value={profileForm.displayName}
+                  onChange={(e) => setProfileForm((form) => ({ ...form, displayName: e.target.value }))}
+                  maxLength={60}
+                  required
+                  className="mt-1.5 min-h-11 w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 text-sm font-medium text-gray-900 dark:text-white outline-none focus:border-[#00a651]"
+                />
+              </label>
+              <label className="block text-xs font-bold text-gray-700 dark:text-gray-200">
+                Business / shop name
+                <input
+                  value={profileForm.businessName}
+                  onChange={(e) => setProfileForm((form) => ({ ...form, businessName: e.target.value }))}
+                  maxLength={60}
+                  required
+                  className="mt-1.5 min-h-11 w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 text-sm font-medium text-gray-900 dark:text-white outline-none focus:border-[#00a651]"
+                />
+              </label>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                Your shop name appears on your listings. You can use your username.
+              </p>
+              {profileMessage && (
+                <p role="status" className={`text-xs font-semibold ${profileMessage.startsWith("Could not") || profileMessage.startsWith("Enter") ? "text-red-600" : "text-green-700 dark:text-green-400"}`}>
+                  {profileMessage}
+                </p>
+              )}
+              <button
+                type="submit"
+                disabled={savingProfile}
+                className="min-h-11 w-full rounded-xl bg-[#00a651] px-4 py-2 text-xs font-black uppercase tracking-wide text-white shadow-sm transition hover:bg-emerald-600 disabled:opacity-60"
+              >
+                {savingProfile ? "Saving..." : "Save profile"}
+              </button>
+            </form>
           </div>
 
           {/* If Admin: Open Admin Dashboard Panel Button */}

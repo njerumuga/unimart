@@ -239,7 +239,7 @@ export default function PostItem() {
           userId: user.uid,
           sellerId: user.uid,
           userName: user.displayName || user.email,
-          sellerName: user.displayName || user.email || "Student Seller",
+          sellerName: user.businessName || user.displayName || user.email || "Student Seller",
           isFeatured: false,
           requestFeatured: form.requestFeatured || false,
           paid: true,

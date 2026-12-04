@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { supabase } from "../supabase";
 import { useAuth } from "../contexts/AuthContext";
 import { uploadMultipleToCloudinary } from "../cloudinary";
@@ -7,6 +7,7 @@ export default function SellerRatingModal({
   sellerId,
   sellerName,
   sellerItems = [],
+  initialItemId = "",
   isOpen,
   onClose,
   onRatingSubmitted,
@@ -14,10 +15,15 @@ export default function SellerRatingModal({
   const { user } = useAuth();
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState("");
-  const [selectedItemId, setSelectedItemId] = useState("");
+  const [selectedItemId, setSelectedItemId] = useState(initialItemId);
+  const [confirmedPurchase, setConfirmedPurchase] = useState(false);
   const [files, setFiles] = useState([]); // Array of { file, preview, type, id }
   const [submitting, setSubmitting] = useState(false);
   const [uploadStatus, setUploadStatus] = useState("");
+
+  useEffect(() => {
+    if (isOpen) setConfirmedPurchase(false);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -61,6 +67,11 @@ export default function SellerRatingModal({
 
     if (user.uid === sellerId) {
       alert("You cannot rate yourself.");
+      return;
+    }
+
+    if (!selectedItemId || !confirmedPurchase) {
+      alert("Choose the item you bought and confirm your purchase before submitting.");
       return;
     }
 
@@ -112,7 +123,7 @@ export default function SellerRatingModal({
       alert("Thank you! Review submitted successfully.");
       setComment("");
       setRating(5);
-      setSelectedItemId("");
+      setConfirmedPurchase(false);
       setFiles([]);
       if (onRatingSubmitted) onRatingSubmitted();
       onClose();
@@ -131,7 +142,7 @@ export default function SellerRatingModal({
         <div className="flex items-center justify-between border-b border-gray-100 pb-4">
           <div>
             <span className="text-[10px] font-black uppercase tracking-widest text-[#00a651]">
-              Verified Feedback
+              Buyer feedback
             </span>
             <h3 className="text-lg font-black text-gray-900">
               Rate & Review {sellerName || "Seller"}
@@ -146,18 +157,19 @@ export default function SellerRatingModal({
         </div>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-5">
-          {/* Optional Product Selector */}
+          {/* Link the review to the item the buyer says they purchased. */}
           {sellerItems.length > 0 && (
             <div>
               <label className="block text-xs font-black uppercase tracking-wider text-gray-700 mb-2">
-                Purchased Item (Optional)
+                Item you bought
               </label>
               <select
                 value={selectedItemId}
+                required
                 onChange={(e) => setSelectedItemId(e.target.value)}
                 className="w-full rounded-2xl border border-gray-200 px-4 py-3 text-sm outline-none transition focus:border-[#00a651] focus:ring-2 focus:ring-[#00a651]/20 bg-white font-medium"
               >
-                <option value="">-- General Seller Review --</option>
+                <option value="">Choose the item you bought</option>
                 {sellerItems.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.title} (KSh {Number(item.price || 0).toLocaleString()})
@@ -166,6 +178,18 @@ export default function SellerRatingModal({
               </select>
             </div>
           )}
+
+          <label className="flex items-start gap-3 rounded-xl bg-amber-50 p-3 text-xs text-amber-900">
+            <input
+              type="checkbox"
+              checked={confirmedPurchase}
+              onChange={(e) => setConfirmedPurchase(e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-[#00a651]"
+            />
+            <span>
+              I bought this item from this seller. SokoHub cannot independently verify offline or WhatsApp purchases.
+            </span>
+          </label>
 
           {/* Star Rating Selection */}
           <div>
@@ -280,10 +304,10 @@ export default function SellerRatingModal({
 
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || !selectedItemId || !confirmedPurchase}
             className="w-full rounded-2xl bg-[#00a651] hover:bg-emerald-600 py-3.5 text-xs font-black uppercase tracking-widest text-white shadow-md transition-all hover:shadow-lg disabled:opacity-50"
           >
-            {submitting ? "Submitting Review..." : "Submit Review"}
+            {submitting ? "Submitting Review..." : "Submit Buyer Review"}
           </button>
         </form>
       </div>

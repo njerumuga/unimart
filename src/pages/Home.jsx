@@ -1,7 +1,6 @@
 import React, { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import ItemCard from "../components/ItemCard";
-import SellerBundleCard from "../components/SellerBundleCard";
 import { supabase } from "../supabase";
 import { useAuth } from "../contexts/AuthContext";
 import { categories } from "../data/categories";
@@ -17,19 +16,10 @@ export default function Home() {
     const [selectedCategory, setSelectedCategory] = useState("All");
     const [selectedLocation, setSelectedLocation] = useState("All");
     const [searchQuery, setSearchQuery] = useState("");
-    const [viewMode, setViewMode] = useState("bundled"); // "bundled" (By Seller) or "single" (All Items)
     const [loading, setLoading] = useState(true);
     const [selectedBanner, setSelectedBanner] = useState(null);
     const [isAdvertiseModalOpen, setIsAdvertiseModalOpen] = useState(false);
     const { isAdmin } = useAuth();
-
-    const quickChips = [
-        { label: "🔥 Laptops", category: "Laptops" },
-        { label: "📱 Phones", category: "Phones" },
-        { label: "👕 Clothes", category: "Clothes" },
-        { label: "🏠 Hostels", category: "Hostels" },
-        { label: "📚 Notes", category: "Notes" },
-    ];
 
     // Listen to items (and extract banners stored in items table so all users see them)
     useEffect(() => {
@@ -170,25 +160,6 @@ export default function Home() {
         return filtered;
     }, [nonBannerItems, selectedCategory, selectedLocation, searchQuery]);
 
-    // Group items by Seller into Bundles
-    const sellerBundles = useMemo(() => {
-        const map = new Map();
-        filteredItems.forEach((item) => {
-            const sId = item.sellerId || item.userId || item.sellerName || "unknown";
-            if (!map.has(sId)) {
-                map.set(sId, {
-                    sellerId: item.sellerId || item.userId || sId,
-                    sellerName: item.sellerName || item.userName || "Campus Comrade",
-                    sellerPhone: item.sellerPhone || item.whatsapp || item.phone || "",
-                    locationZone: item.locationZone || "Main Gate",
-                    items: [],
-                });
-            }
-            map.get(sId).items.push(item);
-        });
-        return Array.from(map.values());
-    }, [filteredItems]);
-
     const handleBannerClick = () => {
         if (activeTopBanner) {
             setSelectedBanner(activeTopBanner);
@@ -200,9 +171,9 @@ export default function Home() {
     return (
         <div className="min-h-screen bg-[#f9fffb] dark:bg-[#111827] pb-24">
             {/* Top Green Hero Banner */}
-            <header className="bg-[#007a3d] pt-6 pb-10 px-4 sm:px-6 md:px-12 text-center text-white space-y-4">
+            <header className="bg-[#007a3d] pt-4 pb-7 sm:pt-6 sm:pb-10 px-4 sm:px-6 md:px-12 text-center text-white space-y-3 sm:space-y-4">
                 <div className="max-w-3xl mx-auto space-y-3">
-                    <h1 className="text-2xl sm:text-4xl md:text-5xl font-black tracking-tight uppercase">
+                    <h1 className="text-xl sm:text-4xl md:text-5xl font-black tracking-tight uppercase">
                         THE MERU MARKETPLACE.
                     </h1>
                     <p className="max-w-xl mx-auto text-xs sm:text-sm text-green-50 font-medium">
@@ -234,20 +205,6 @@ export default function Home() {
                         </div>
                     </div>
 
-                    {/* Quick Category Chips */}
-                    <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
-                        {quickChips.map((chip) => (
-                            <button
-                                type="button"
-                                aria-pressed={selectedCategory === chip.category}
-                                key={chip.category}
-                                onClick={() => setSelectedCategory(chip.category)}
-                                className="min-h-11 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-md px-3 py-2 text-[11px] font-bold text-white transition active:scale-95 border border-white/20"
-                            >
-                                {chip.label}
-                            </button>
-                        ))}
-                    </div>
                 </div>
             </header>
 
@@ -255,17 +212,17 @@ export default function Home() {
             <div className="max-w-6xl mx-auto px-4 sm:px-6 -mt-4 space-y-4">
                 {/* 📢 TOP CAMPUS AD / BUSINESS SPOTLIGHT PLACEHOLDER (CLICKABLE) */}
                 <div className="group relative rounded-[28px] bg-gradient-to-r from-amber-500 via-[#007a3d] to-emerald-700 p-0.5 shadow-lg hover:shadow-xl transition-all duration-300">
-                    <div className="rounded-[26px] bg-white dark:bg-gray-800 p-3.5 sm:p-4.5 flex flex-col sm:flex-row items-center justify-between gap-4">
+                    <div className="rounded-[26px] bg-white dark:bg-gray-800 p-3 flex-row items-center justify-between gap-3 flex">
                         <div className="flex items-center gap-3.5 min-w-0 w-full sm:w-auto">
                             {activeTopBanner?.imageUrl ? (
                                 <img
                                     src={activeTopBanner.imageUrl}
                                     alt={activeTopBanner.title || "Campus spotlight"}
-                                    className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl object-cover bg-gray-100 flex-shrink-0 border border-amber-300 shadow-sm"
+                                    className="w-11 h-11 sm:w-16 sm:h-16 rounded-xl sm:rounded-2xl object-cover bg-gray-100 flex-shrink-0 border border-amber-300 shadow-sm"
                                     decoding="async"
                                 />
                             ) : (
-                                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-amber-400 to-[#00a651] flex items-center justify-center text-2xl text-white shadow-sm flex-shrink-0 animate-pulse">
+                                <div className="w-11 h-11 sm:w-16 sm:h-16 rounded-xl sm:rounded-2xl bg-gradient-to-br from-amber-400 to-[#00a651] flex items-center justify-center text-xl sm:text-2xl text-white shadow-sm flex-shrink-0 animate-pulse">
                                     📢
                                 </div>
                             )}
@@ -288,14 +245,14 @@ export default function Home() {
                             </div>
                         </div>
 
-                        <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                        <div className="flex items-center gap-2 w-auto justify-end">
                             <button
                                 type="button"
                                 onClick={handleBannerClick}
                                 className="inline-flex min-h-11 items-center gap-1.5 rounded-2xl bg-[#007a3d] hover:bg-[#006331] text-white px-4 py-2 text-xs font-black uppercase tracking-wider shadow-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007a3d]"
                             >
-                                <span>👉</span>
-                                <span>{activeTopBanner ? "View Offer" : "Advertise Now"}</span>
+                                <span className="hidden sm:inline">👉</span>
+                                <span>{activeTopBanner ? "View" : "Advertise"}</span>
                             </button>
                         </div>
                     </div>
@@ -323,40 +280,10 @@ export default function Home() {
                 {/* View Mode & Area Controls Bar */}
                 <div className="flex flex-wrap items-center justify-between gap-3 px-1">
                     <p className="text-xs font-bold text-gray-600 dark:text-gray-400">
-                        {viewMode === "bundled"
-                            ? `${sellerBundles.length} Seller Stores (${filteredItems.length} items)`
-                            : `${filteredItems.length} Listings found`}
+                        {filteredItems.length} {filteredItems.length === 1 ? "item" : "items"}
                     </p>
 
                     <div className="flex items-center gap-2 flex-wrap">
-                        {/* View Toggle */}
-                        <div role="group" aria-label="Listing view" className="flex items-center bg-gray-200 dark:bg-gray-800 p-1 rounded-xl">
-                            <button
-                                type="button"
-                                aria-pressed={viewMode === "bundled"}
-                                onClick={() => setViewMode("bundled")}
-                                className={`min-h-11 px-3 py-1.5 text-[11px] font-black uppercase rounded-lg transition ${
-                                    viewMode === "bundled"
-                                        ? "bg-[#007a3d] text-white shadow-sm"
-                                        : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
-                                }`}
-                            >
-                                👥 BY SELLER
-                            </button>
-                            <button
-                                type="button"
-                                aria-pressed={viewMode === "single"}
-                                onClick={() => setViewMode("single")}
-                                className={`min-h-11 px-3 py-1.5 text-[11px] font-black uppercase rounded-lg transition ${
-                                    viewMode === "single"
-                                        ? "bg-[#007a3d] text-white shadow-sm"
-                                        : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
-                                }`}
-                            >
-                                📦 ALL ITEMS
-                            </button>
-                        </div>
-
                         {/* Location Select */}
                         <div className="relative">
                             <select
@@ -413,16 +340,8 @@ export default function Home() {
                             </Link>
                         </div>
                     </div>
-                ) : viewMode === "bundled" ? (
-                    /* Bundled by Seller Grid */
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        {sellerBundles.map((bundle) => (
-                            <SellerBundleCard key={bundle.sellerId} bundle={bundle} />
-                        ))}
-                    </div>
                 ) : (
-                    /* Flat Item Grid */
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                    <div className="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-4">
                         {filteredItems.map((item) => (
                             <ItemCard key={item.id} item={item} />
                         ))}
