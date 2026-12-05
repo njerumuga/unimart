@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { supabase } from "../supabase";
 import { useNavigate, Link } from "react-router-dom";
+import PasswordInput from "../components/PasswordInput";
 
 export default function ResetPassword() {
   const [newPassword, setNewPassword] = useState("");
@@ -110,14 +111,13 @@ export default function ResetPassword() {
               <label className="block text-xs font-black uppercase tracking-wider text-gray-700 mb-1.5">
                 New Password
               </label>
-              <input
-                type="password"
+              <PasswordInput
                 placeholder="At least 6 characters"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 required
                 minLength={6}
-                className="w-full rounded-2xl border border-gray-200 px-4 py-3.5 text-sm outline-none transition focus:border-[#00a651] focus:ring-2 focus:ring-[#00a651]/20"
+                className="w-full rounded-2xl border border-gray-200 px-4 py-3.5 pr-12 text-sm outline-none transition focus:border-[#00a651] focus:ring-2 focus:ring-[#00a651]/20"
               />
             </div>
 
@@ -125,14 +125,13 @@ export default function ResetPassword() {
               <label className="block text-xs font-black uppercase tracking-wider text-gray-700 mb-1.5">
                 Confirm New Password
               </label>
-              <input
-                type="password"
+              <PasswordInput
                 placeholder="Re-enter new password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 required
                 minLength={6}
-                className="w-full rounded-2xl border border-gray-200 px-4 py-3.5 text-sm outline-none transition focus:border-[#00a651] focus:ring-2 focus:ring-[#00a651]/20"
+                className="w-full rounded-2xl border border-gray-200 px-4 py-3.5 pr-12 text-sm outline-none transition focus:border-[#00a651] focus:ring-2 focus:ring-[#00a651]/20"
               />
             </div>
 

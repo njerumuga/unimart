@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useAuth } from "../contexts/AuthContext";
 import { useNavigate, Link } from "react-router-dom";
+import PasswordInput from "../components/PasswordInput";
 
 export default function Signup() {
     const { signup, googleSignIn } = useAuth();
@@ -100,15 +101,14 @@ export default function Signup() {
                         <label className="block text-xs font-black uppercase tracking-wider text-gray-700 mb-1.5">
                             Password
                         </label>
-                        <input
+                        <PasswordInput
                             name="password"
-                            type="password"
                             placeholder="••••••••"
                             value={form.password}
                             onChange={(e) => setForm({ ...form, password: e.target.value })}
                             required
                             minLength={6}
-                            className="w-full rounded-2xl border border-gray-200 px-4 py-3.5 text-sm outline-none transition focus:border-[#00a651] focus:ring-2 focus:ring-[#00a651]/20"
+                            className="w-full rounded-2xl border border-gray-200 px-4 py-3.5 pr-12 text-sm outline-none transition focus:border-[#00a651] focus:ring-2 focus:ring-[#00a651]/20"
                         />
                     </div>
 

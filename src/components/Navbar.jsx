@@ -42,30 +42,30 @@ export default function Navbar() {
   return (
     <>
       <nav className="sticky top-0 z-40 bg-[#007a3d] text-white shadow-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 md:px-6">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-2.5 py-3 sm:px-4 md:px-6">
           {/* Logo Section */}
-          <Link to="/" className="flex items-center gap-2.5 transition hover:opacity-95">
-            <div className="rounded-lg bg-white p-1 shadow-sm flex items-center justify-center">
+          <Link to="/" className="flex shrink-0 items-center gap-1.5 transition hover:opacity-95 sm:gap-2.5">
+            <div className="hidden items-center justify-center rounded-lg bg-white p-1 shadow-sm min-[400px]:flex">
               <div className="rounded bg-[#ffb800] px-2 py-0.5 text-[10px] font-black text-black">
                 SokoHub
               </div>
             </div>
             <div className="flex flex-col leading-none">
-              <span className="text-lg font-black tracking-tight text-white md:text-xl">
+              <span className="text-base font-black tracking-tight text-white sm:text-lg md:text-xl">
                 Soko<span className="text-[#ffb800]">Hub</span>
               </span>
-              <span className="text-[7px] md:text-[8px] font-black uppercase tracking-widest text-green-100">
+              <span className="text-[7px] font-black uppercase tracking-widest text-green-100 md:text-[8px]">
                 STUDENT MARKETPLACE
               </span>
             </div>
           </Link>
 
           {/* Right Action Icons & Buttons */}
-          <div className="flex items-center gap-3 md:gap-4">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3 md:gap-4">
             {/* Advertise Button (Yellow pill with megaphone icon) */}
             <button
               onClick={() => setIsAdModalOpen(true)}
-              className="flex min-h-11 items-center gap-1.5 rounded-full bg-[#ffb800] hover:bg-yellow-400 text-black px-3.5 py-1.5 text-[10px] md:text-xs font-black uppercase tracking-wider transition-all shadow-sm active:scale-95"
+              className="flex min-h-11 items-center gap-1 rounded-full bg-[#ffb800] px-2 py-1.5 text-[9px] font-black uppercase tracking-wide text-black shadow-sm transition-all hover:bg-yellow-400 active:scale-95 sm:gap-1.5 sm:px-3.5 sm:text-[10px] sm:tracking-wider md:text-xs"
             >
               <span>📢</span>
               <span>ADVERTISE</span>
@@ -76,7 +76,7 @@ export default function Navbar() {
               onClick={toggleDarkMode}
               title={isDarkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
               aria-label={isDarkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
-              className="min-h-11 min-w-11 p-1.5 rounded-full hover:bg-white/10 text-white transition active:scale-90 flex items-center justify-center"
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-full p-1.5 text-white transition hover:bg-white/10 active:scale-90"
             >
               {isDarkMode ? (
                 <svg className="w-5 h-5 text-[#ffb800] fill-current" viewBox="0 0 20 20">
@@ -88,6 +88,24 @@ export default function Navbar() {
                 </svg>
               )}
             </button>
+
+            {user ? (
+              <Link
+                to="/profile"
+                aria-label="Open profile"
+                title="Open profile"
+                className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-xs font-black text-[#007a3d] shadow-sm transition hover:bg-green-50 active:scale-95 md:hidden"
+              >
+                {user.displayName?.charAt(0)?.toUpperCase() || "A"}
+              </Link>
+            ) : (
+              <Link
+                to="/login"
+                className="inline-flex min-h-11 items-center whitespace-nowrap rounded-full bg-white px-2.5 text-[11px] font-black text-[#007a3d] shadow-sm transition hover:bg-green-50 active:scale-95 md:hidden"
+              >
+                Login
+              </Link>
+            )}
 
             {/* Desktop Auth Links */}
             <div className="hidden md:flex items-center gap-4 pl-2 border-l border-white/20">
