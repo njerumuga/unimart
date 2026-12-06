@@ -130,8 +130,14 @@ export default function ItemDetails() {
         cleanPhone = "254" + cleanPhone;
     }
 
+    const itemImageUrl =
+        item?.imageUrls?.[0] ||
+        item?.media?.find((media) => media.type === "image")?.url ||
+        item?.imageUrl ||
+        "";
+    const itemUrl = `${window.location.origin}/item/${item?.id || id}`;
     const whatsappMessage = encodeURIComponent(
-        `Hi ${item?.sellerName || "there"}, I'm interested in your "${item?.title}" on SokoHub listed for KSh ${Number(item?.price || 0).toLocaleString()} (Zone: ${item?.locationZone || "Campus"}). Is it still available?`
+        `Hi ${item?.sellerName || "there"}, I'm interested in *${item?.title || "this item"}* (KSh ${Number(item?.price || 0).toLocaleString()}) on SokoHub.\n\nItem link: ${itemUrl}\nPhoto: ${itemImageUrl}`
     );
 
     const whatsappUrl = cleanPhone

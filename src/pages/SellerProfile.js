@@ -242,9 +242,15 @@ export default function SellerProfile() {
                 const phone =
                   item.sellerPhone || item.whatsapp || item.phone || sellerPhone;
                 const cleanPhone = getCleanPhone(phone);
+                const itemImageUrl =
+                  item.imageUrls?.[0] ||
+                  item.media?.find((media) => media.type === "image")?.url ||
+                  item.imageUrl ||
+                  "";
+                const itemUrl = `${window.location.origin}/item/${item.id}`;
                 const waUrl = cleanPhone
                   ? `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(
-                      `Hi ${sellerName}, I am interested in '${item.title}' on SokoHub.`
+                      `Hi ${sellerName}, I'm interested in *${item.title || "this item"}* (KSh ${Number(item.price || 0).toLocaleString()}) on SokoHub.\n\nItem link: ${itemUrl}\nPhoto: ${itemImageUrl}`
                     )}`
                   : null;
 

@@ -13,6 +13,10 @@ export default function ItemCard({ item, isSellerView = false }) {
   const sellerName = item?.sellerName || item?.userName || "SokoHub Seller";
   const rawPhone = item?.sellerPhone || item?.phone || item?.whatsapp || item?.whatsappNumber || "";
   const locationZone = item?.locationZone || item?.location || "Meru";
+  const itemImageUrl =
+    item?.imageUrls?.[0] ||
+    item?.media?.find((media) => media.type === "image")?.url ||
+    imageUrl;
 
   const hasVideo = !!item?.videoUrl || (Array.isArray(item?.media) && item.media.some((m) => m.type === "video"));
   const mediaCount = Array.isArray(item?.imageUrls) ? item.imageUrls.length : (Array.isArray(item?.media) ? item.media.length : 1);
@@ -32,7 +36,8 @@ export default function ItemCard({ item, isSellerView = false }) {
       cleanPhone = "254" + cleanPhone;
     }
 
-    const message = `Hi ${sellerName}, I'm interested in buying your '${item?.title || "item"}' listed for KSh ${Number(item?.price || 0).toLocaleString()} on SokoHub.`;
+    const itemUrl = `${window.location.origin}/item/${itemId}`;
+    const message = `Hi ${sellerName}, I'm interested in *${item?.title || "this item"}* (KSh ${Number(item?.price || 0).toLocaleString()}) on SokoHub.\n\nItem link: ${itemUrl}\nPhoto: ${itemImageUrl}`;
     const url = `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(message)}`;
     window.open(url, "_blank");
   };
